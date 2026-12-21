@@ -1,0 +1,7 @@
+[package]
+name = "nes-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mos6502.workspace = true
