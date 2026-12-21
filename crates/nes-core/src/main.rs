@@ -14,6 +14,8 @@ fn main() -> Result<(), &'static str> {
     nes.load_cartridge(&rom_data)?;
 
     nes.set_pc(0xC000);
+
+    nes.step();
     nes.step();
 
     Ok(())

@@ -1,0 +1,56 @@
+use super::{Bus, CPU, Mode};
+
+impl CPU {
+    pub fn step(&mut self, bus: &mut impl Bus) {
+        let opcode = self.fetch_u8(bus);
+        match opcode {
+            0x69 => self.adc(bus, Mode::Immediate),
+            0x65 => self.adc(bus, Mode::ZeroPage),
+            0x75 => self.adc(bus, Mode::ZeroPageX),
+            0x6D => self.adc(bus, Mode::Absolute),
+            0x7D => self.adc(bus, Mode::AbsoluteX),
+            0x79 => self.adc(bus, Mode::AbsoluteY),
+            0x61 => self.adc(bus, Mode::IndirectX),
+            0x71 => self.adc(bus, Mode::IndirectY),
+            0x29 => self.and(bus, Mode::Immediate),
+            0x25 => self.and(bus, Mode::ZeroPage),
+            0x35 => self.and(bus, Mode::ZeroPageX),
+            0x2D => self.and(bus, Mode::Absolute),
+            0x3D => self.and(bus, Mode::AbsoluteX),
+            0x39 => self.and(bus, Mode::AbsoluteY),
+            0x21 => self.and(bus, Mode::IndirectX),
+            0x31 => self.and(bus, Mode::IndirectY),
+            0x0A => self.asl(bus, Mode::Accumulator),
+            0x06 => self.asl(bus, Mode::ZeroPage),
+            0x16 => self.asl(bus, Mode::ZeroPageX),
+            0x0E => self.asl(bus, Mode::Absolute),
+            0x1E => self.asl(bus, Mode::AbsoluteX),
+            0x90 => self.bcc(bus),
+            0xB0 => self.bcs(bus),
+            0xF0 => self.beq(bus),
+            0x24 => self.bit(bus, Mode::ZeroPage),
+            0x2C => self.bit(bus, Mode::Relative),
+            0x30 => self.bmi(bus, Mode::Relative),
+            0xD0 => self.bne(bus, Mode::Relative),
+            0x10 => self.bpl(bus, Mode::Relative),
+            0x00 => self.brk(bus, Mode::Implied),
+            0x50 => self.bvc(bus, Mode::Relative),
+            0x70 => self.bvs(bus, Mode::Relative),
+            0x18 => self.clc(bus, Mode::Implied),
+            0xD8 => self.cld(bus, Mode::Implied),
+            0x58 => self.cli(bus, Mode::Implied),
+            0xB8 => self.clv(bus, Mode::Implied),
+            0xC9 => self.cmp(bus, Mode::Immediate),
+            0xC5 => self.cmp(bus, Mode::ZeroPage),
+            0xD5 => self.cmp(bus, Mode::ZeroPageX),
+            0xCD => self.cmp(bus, Mode::Absolute),
+            0xDD => self.cmp(bus, Mode::AbsoluteX),
+            0xD9 => self.cmp(bus, Mode::AbsoluteY),
+            0xC1 => self.cmp(bus, Mode::IndirectX),
+            // 0xD1 => self.cmp(bus, Mode)
+            0x4C => self.jmp(bus, Mode::Absolute),
+            0x6C => self.jmp(bus, Mode::Indirect),
+            _ => println!("unimplemented opcode {opcode:#04X}"),
+        }
+    }
+}

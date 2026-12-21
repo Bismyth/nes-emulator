@@ -12,7 +12,7 @@ impl Nes {
         Self {
             ram: [0; 0x800],
             cartridge: None,
-            cpu: CPU::new(),
+            cpu: CPU::default(),
         }
     }
 
