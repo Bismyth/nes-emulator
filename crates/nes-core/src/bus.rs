@@ -10,9 +10,7 @@ impl<'a> CpuBus<'a> {
     pub(crate) fn new(ram: &'a mut [u8; 0x800], cartridge: Option<&'a mut Cartridge>) -> Self {
         Self { ram, cartridge }
     }
-}
 
-impl CpuBus<'_> {
     fn tick(&mut self) {}
 }
 

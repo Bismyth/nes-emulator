@@ -81,6 +81,31 @@ impl CPU {
         u16::from_le_bytes([lo, hi])
     }
 
+    fn stack_pointer(&self) -> u16 {
+        0x0100 | (self.sp as u16)
+    }
+
+    fn push_u8(&mut self, bus: &mut impl Bus, value: u8) {
+        bus.write(self.stack_pointer(), value);
+        self.sp = self.sp.wrapping_sub(1);
+    }
+
+    fn pop_u8(&mut self, bus: &mut impl Bus) -> u8 {
+        self.sp = self.sp.wrapping_add(1);
+        bus.read(self.stack_pointer())
+    }
+
+    fn push_u16(&mut self, bus: &mut impl Bus, value: u16) {
+        self.push_u8(bus, (value >> 8) as u8);
+        self.push_u8(bus, value as u8);
+    }
+
+    fn pop_u16(&mut self, bus: &mut impl Bus) -> u16 {
+        let lo = self.pop_u8(bus);
+        let hi = self.pop_u8(bus);
+        u16::from_le_bytes([lo, hi])
+    }
+
     pub fn operand(&mut self, bus: &mut impl Bus, mode: Mode) -> Operand {
         match mode {
             Mode::Implied => Operand::None,
@@ -103,8 +128,10 @@ impl CPU {
                 at(u16::from_le_bytes([lo, hi]))
             }
             Mode::IndirectX => {
-                let ptr = self.fetch_u8(bus).wrapping_add(self.x);
-                at(read_zp_u16(bus, ptr))
+                let ptr = self.fetch_u8(bus);
+                bus.read(ptr as u16);
+                let value = ptr.wrapping_add(self.x);
+                at(read_zp_u16(bus, value))
             }
             Mode::IndirectY => {
                 let ptr = self.fetch_u8(bus);
@@ -134,6 +161,19 @@ impl CPU {
         self.pc = addr
     }
 
+    pub fn trace(&self, cycles: usize) -> String {
+        format!(
+            "{:04X} A:{:02X} X:{:02X} Y:{:02X} P:{:02X} SP:{:02X} CYC:{}",
+            self.pc,
+            self.a,
+            self.x,
+            self.y,
+            self.status(false),
+            self.sp,
+            cycles,
+        )
+    }
+
     pub fn status(&self, brk: bool) -> u8 {
         (self.negative as u8) << 7
             | (self.overflow as u8) << 6
@@ -154,9 +194,9 @@ impl CPU {
         self.carry = p & 0x01 != 0;
     }
 
-    pub fn set_nz_flag(&mut self, v: u8) {
-        self.zero = v == 0;
-        self.negative = v & 0x80 != 0;
+    pub fn set_nz_flag(&mut self, value: u8) {
+        self.zero = value == 0;
+        self.negative = value & 0x80 != 0;
     }
 
     pub fn branch(&mut self, bus: &mut impl Bus, taken: bool) {
@@ -174,5 +214,20 @@ impl CPU {
             bus.read(unfixed);
         }
         self.pc = target;
+    }
+
+    pub fn reset(&mut self, bus: &mut impl Bus) {
+        bus.read(self.pc);
+        bus.read(self.pc);
+
+        for _ in 0..3 {
+            bus.read(0x0100 | self.sp as u16);
+            self.sp = self.sp.wrapping_sub(1);
+        }
+
+        self.interupt_disable = true;
+
+        self.pc = 0xFFFC;
+        self.pc = self.fetch_u16(bus);
     }
 }
