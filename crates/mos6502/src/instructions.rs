@@ -8,6 +8,29 @@ fn to_addr(operand: Operand) -> u16 {
 }
 
 impl CPU {
+    fn read_modify_operand(&mut self, bus: &mut impl Bus, operand: Operand) -> u8 {
+        match operand {
+            Operand::Accumulator => self.a,
+            Operand::Address {
+                addr, dummy_addr, ..
+            } => {
+                if let Some(dummy_addr) = dummy_addr {
+                    bus.read(dummy_addr);
+                }
+                bus.read(addr)
+            }
+            Operand::None | Operand::Immediate(_) => unreachable!("instruction expected"),
+        }
+    }
+
+    fn write_modify_operand(&mut self, bus: &mut impl Bus, operand: Operand, value: u8) {
+        match operand {
+            Operand::Accumulator => self.a = value,
+            Operand::Address { addr, .. } => bus.write(addr, value),
+            Operand::None | Operand::Immediate(_) => unreachable!("instruction expected"),
+        }
+    }
+
     fn read_operand(&mut self, bus: &mut impl Bus, mode: Mode) -> u8 {
         let operand = self.operand(bus, mode);
         self.load(bus, operand)
@@ -36,10 +59,10 @@ impl CPU {
 
     pub(super) fn asl(&mut self, bus: &mut impl Bus, mode: Mode) {
         let operand = self.operand(bus, mode);
-        let value = self.load(bus, operand);
+        let value = self.read_modify_operand(bus, operand);
 
         if let Operand::Address { .. } = operand {
-            self.store(bus, operand, value);
+            self.write_modify_operand(bus, operand, value);
         } else {
             bus.read(self.pc);
         }
@@ -47,7 +70,7 @@ impl CPU {
         let result = value << 1;
         self.carry = value & 0x80 != 0;
         self.set_nz_flag(result);
-        self.store(bus, operand, result);
+        self.write_modify_operand(bus, operand, result);
     }
 
     pub(super) fn bcc(&mut self, bus: &mut impl Bus) {
@@ -146,11 +169,11 @@ impl CPU {
 
     pub(super) fn dec(&mut self, bus: &mut impl Bus, mode: Mode) {
         let operand = self.operand(bus, mode);
-        let mut value = self.load(bus, operand);
+        let mut value = self.read_modify_operand(bus, operand);
 
-        self.store(bus, operand, value);
+        self.write_modify_operand(bus, operand, value);
         value = value.wrapping_sub(1);
-        self.store(bus, operand, value);
+        self.write_modify_operand(bus, operand, value);
         self.set_nz_flag(value);
     }
 
@@ -177,11 +200,11 @@ impl CPU {
 
     pub(super) fn inc(&mut self, bus: &mut impl Bus, mode: Mode) {
         let operand = self.operand(bus, mode);
-        let mut value = self.load(bus, operand);
+        let mut value = self.read_modify_operand(bus, operand);
 
-        self.store(bus, operand, value);
+        self.write_modify_operand(bus, operand, value);
         value = value.wrapping_add(1);
-        self.store(bus, operand, value);
+        self.write_modify_operand(bus, operand, value);
         self.set_nz_flag(value);
     }
 
@@ -234,10 +257,10 @@ impl CPU {
 
     pub(super) fn lsr(&mut self, bus: &mut impl Bus, mode: Mode) {
         let operand = self.operand(bus, mode);
-        let value = self.load(bus, operand);
+        let value = self.read_modify_operand(bus, operand);
 
         if let Operand::Address { .. } = operand {
-            self.store(bus, operand, value);
+            self.write_modify_operand(bus, operand, value);
         } else {
             bus.read(self.pc);
         }
@@ -245,7 +268,7 @@ impl CPU {
         let result = value >> 1;
         self.carry = value & 0x01 != 0;
         self.set_nz_flag(result);
-        self.store(bus, operand, result);
+        self.write_modify_operand(bus, operand, result);
     }
 
     pub(super) fn nop(&mut self, bus: &mut impl Bus) {
@@ -288,10 +311,10 @@ impl CPU {
 
     pub(super) fn rol(&mut self, bus: &mut impl Bus, mode: Mode) {
         let operand = self.operand(bus, mode);
-        let value = self.load(bus, operand);
+        let value = self.read_modify_operand(bus, operand);
 
         if let Operand::Address { .. } = operand {
-            self.store(bus, operand, value);
+            self.write_modify_operand(bus, operand, value);
         } else {
             bus.read(self.pc);
         }
@@ -299,15 +322,15 @@ impl CPU {
         let result = (value << 1) | u8::from(self.carry);
         self.carry = value & 0x80 != 0;
         self.set_nz_flag(result);
-        self.store(bus, operand, result);
+        self.write_modify_operand(bus, operand, result);
     }
 
     pub(super) fn ror(&mut self, bus: &mut impl Bus, mode: Mode) {
         let operand = self.operand(bus, mode);
-        let value = self.load(bus, operand);
+        let value = self.read_modify_operand(bus, operand);
 
         if let Operand::Address { .. } = operand {
-            self.store(bus, operand, value);
+            self.write_modify_operand(bus, operand, value);
         } else {
             bus.read(self.pc);
         }
@@ -315,7 +338,7 @@ impl CPU {
         let result = (value >> 1) | (u8::from(self.carry) << 7);
         self.carry = value & 0x01 != 0;
         self.set_nz_flag(result);
-        self.store(bus, operand, result);
+        self.write_modify_operand(bus, operand, result);
     }
 
     pub(super) fn rti(&mut self, bus: &mut impl Bus) {

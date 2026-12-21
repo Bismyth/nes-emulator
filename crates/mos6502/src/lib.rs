@@ -28,7 +28,11 @@ pub enum Operand {
     None,
     Accumulator,
     Immediate(u8),
-    Address { addr: u16, page_crossed: bool },
+    Address {
+        addr: u16,
+        page_crossed: bool,
+        dummy_addr: Option<u16>,
+    },
 }
 
 #[derive(Default)]
@@ -51,6 +55,7 @@ fn at(addr: u16) -> Operand {
     Operand::Address {
         addr,
         page_crossed: false,
+        dummy_addr: None,
     }
 }
 
@@ -59,6 +64,7 @@ fn offset_from(base: u16, index: u16) -> Operand {
     Operand::Address {
         addr,
         page_crossed: (base & 0xFF00) != (addr & 0xFF00),
+        dummy_addr: Some((base & 0xFF00) | (addr & 0x00FF)),
     }
 }
 
@@ -112,8 +118,16 @@ impl CPU {
             Mode::Accumulator => Operand::Accumulator,
             Mode::Immediate => Operand::Immediate(self.fetch_u8(bus)),
             Mode::ZeroPage => at(self.fetch_u8(bus) as u16),
-            Mode::ZeroPageX => at(self.fetch_u8(bus).wrapping_add(self.x) as u16),
-            Mode::ZeroPageY => at(self.fetch_u8(bus).wrapping_add(self.y) as u16),
+            Mode::ZeroPageX => {
+                let base = self.fetch_u8(bus);
+                bus.read(base as u16);
+                at(base.wrapping_add(self.x) as u16)
+            }
+            Mode::ZeroPageY => {
+                let base = self.fetch_u8(bus);
+                bus.read(base as u16);
+                at(base.wrapping_add(self.y) as u16)
+            }
             Mode::Relative => {
                 let offset: i8 = self.fetch_u8(bus) as i8;
                 offset_from(self.pc, offset as u16)
@@ -144,7 +158,16 @@ impl CPU {
         match operand {
             Operand::Accumulator => self.a,
             Operand::Immediate(value) => value,
-            Operand::Address { addr, .. } => bus.read(addr),
+            Operand::Address {
+                addr,
+                page_crossed,
+                dummy_addr,
+            } => {
+                if page_crossed && let Some(dummy_addr) = dummy_addr {
+                    bus.read(dummy_addr);
+                }
+                bus.read(addr)
+            }
             Operand::None => unreachable!("instruction has no opperand"),
         }
     }
@@ -152,7 +175,14 @@ impl CPU {
     pub fn store(&mut self, bus: &mut impl Bus, operand: Operand, value: u8) {
         match operand {
             Operand::Accumulator => self.a = value,
-            Operand::Address { addr, .. } => bus.write(addr, value),
+            Operand::Address {
+                addr, dummy_addr, ..
+            } => {
+                if let Some(dummy_addr) = dummy_addr {
+                    bus.read(dummy_addr);
+                }
+                bus.write(addr, value);
+            }
             Operand::None | Operand::Immediate(_) => unreachable!("operand is not writable"),
         }
     }

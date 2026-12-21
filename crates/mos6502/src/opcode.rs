@@ -71,7 +71,7 @@ impl CPU {
             0xE6 => self.inc(bus, Mode::ZeroPage),
             0xF6 => self.inc(bus, Mode::ZeroPageX),
             0xEE => self.inc(bus, Mode::Absolute),
-            0xFE => self.inc(bus, Mode::ZeroPageY),
+            0xFE => self.inc(bus, Mode::AbsoluteX),
             0xE8 => self.inx(bus),
             0xC8 => self.iny(bus),
             0x4C => self.jmp(bus, Mode::Absolute),
