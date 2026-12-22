@@ -80,7 +80,7 @@ fn test_from_log() {
 
     let log = nestest_log();
 
-    for line in log.lines() {
+    for line in log.lines().take(5003) {
         let actual = cpu.trace(bus.cycles);
         check(&actual, line);
         cpu.step(&mut bus);

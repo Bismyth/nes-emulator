@@ -1,4 +1,5 @@
-use super::{Bus, CPU, Mode};
+use super::{Bus, CPU};
+use crate::addressing::Mode;
 
 impl CPU {
     pub fn step(&mut self, bus: &mut impl Bus) {
