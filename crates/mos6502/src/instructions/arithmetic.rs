@@ -2,7 +2,7 @@ use crate::addressing::Mode;
 use crate::{Bus, CPU};
 
 impl CPU {
-    fn add_with_carry(&mut self, value: u8) {
+    pub(crate) fn add_with_carry(&mut self, value: u8) {
         let sum = self.a as u16 + value as u16 + self.status.carry as u16;
         let result = sum as u8;
 
@@ -17,7 +17,7 @@ impl CPU {
         self.add_with_carry(value);
     }
 
-    fn compare(&mut self, register: u8, value: u8) {
+    pub(crate) fn compare(&mut self, register: u8, value: u8) {
         let result = register.wrapping_sub(value);
         self.status.carry = register >= value;
         self.set_nz_flag(result);

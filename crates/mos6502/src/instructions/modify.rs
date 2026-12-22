@@ -1,20 +1,7 @@
-use crate::addressing::{Access, Mode, Operand};
+use crate::addressing::Mode;
 use crate::{Bus, CPU};
 
 impl CPU {
-    fn modify(&mut self, bus: &mut impl Bus, mode: Mode, f: impl FnOnce(&mut Self, u8) -> u8) {
-        let operand = self.operand(bus, mode, Access::ReadModifyWrite);
-        let value = self.load(bus, operand);
-        if let Operand::Accumulator = operand {
-            bus.read(self.pc);
-        } else {
-            self.store(bus, operand, value);
-        }
-        let result = f(self, value);
-        self.set_nz_flag(result);
-        self.store(bus, operand, result);
-    }
-
     pub(crate) fn asl(&mut self, bus: &mut impl Bus, mode: Mode) {
         self.modify(bus, mode, |cpu, v| {
             cpu.status.carry = v & 0x80 != 0;

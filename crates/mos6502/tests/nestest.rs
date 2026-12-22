@@ -27,8 +27,11 @@ impl NestestBus {
             .get(16..16 + prg_len)
             .expect("ROM is shorter than its PRG ROM");
 
-        for addr in 0x8000..=0xFFFF {
-            self.memory[addr] = prg[(addr - 0x8000) % prg.len()];
+        if prg_banks == 1 {
+            self.memory[0x8000..=0xBFFF].copy_from_slice(prg);
+            self.memory[0xC000..=0xFFFF].copy_from_slice(prg);
+        } else {
+            self.memory[0x8000..=0xFFFF].copy_from_slice(prg);
         }
     }
 
@@ -50,23 +53,29 @@ impl Bus for NestestBus {
 }
 
 fn nestest_rom() -> Vec<u8> {
-    let rom_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../roms/nestest.nes");
+    let rom_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/nestest.nes");
+    println!("{}", rom_path);
     fs::read(rom_path).expect("failed to read roms/nestest.nes")
 }
 
 fn nestest_log() -> String {
-    let log_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../roms/nestest.log");
+    let log_path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/nestest.log");
     fs::read_to_string(log_path).expect("failed to read log file")
 }
 
-fn check(actual: &str, line: &str) {
+fn check(actual: &str, line: &str, previous_line: Option<&str>) {
     let pc = &line[..4];
     let start = line.find("A:").unwrap();
     let end = line.find("PPU:").unwrap();
     let cyc = &line[line.find("CYC:").unwrap()..];
     let expected = format!("{pc} {}{cyc}", &line[start..end]);
 
-    assert_eq!(actual, expected, "log: {line}");
+    assert_eq!(
+        actual,
+        expected,
+        "previous log: {}",
+        previous_line.unwrap_or(line)
+    );
 }
 
 #[test]
@@ -79,10 +88,12 @@ fn test_from_log() {
     cpu.set_pc(0xC000);
 
     let log = nestest_log();
+    let mut previous_line = None;
 
-    for line in log.lines().take(5003) {
+    for line in log.lines() {
         let actual = cpu.trace(bus.cycles);
-        check(&actual, line);
+        check(&actual, line, previous_line);
         cpu.step(&mut bus);
+        previous_line = Some(line);
     }
 }

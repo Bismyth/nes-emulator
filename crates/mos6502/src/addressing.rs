@@ -2,7 +2,7 @@ use super::{Bus, CPU};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Mode {
-    // Implied,
+    Implied,
     Accumulator,
     Immediate,
     ZeroPage,
@@ -53,6 +53,10 @@ fn wrapping_read_u16(bus: &mut impl Bus, ptr: u16) -> u16 {
 impl CPU {
     pub(super) fn operand(&mut self, bus: &mut impl Bus, mode: Mode, access: Access) -> Operand {
         match mode {
+            Mode::Implied => {
+                bus.read(self.pc);
+                Operand::Accumulator
+            }
             Mode::Accumulator => Operand::Accumulator,
             Mode::Immediate => {
                 let addr = self.pc;

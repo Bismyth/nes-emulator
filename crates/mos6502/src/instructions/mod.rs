@@ -1,13 +1,14 @@
 mod arithmetic;
 mod control;
 mod flags;
+mod illegal;
 mod load_store;
 mod logic;
 mod modify;
 mod registers;
 mod stack;
 
-use crate::addressing::{Access, Mode};
+use crate::addressing::{Access, Mode, Operand};
 use crate::{Bus, CPU};
 
 impl CPU {
@@ -32,5 +33,24 @@ impl CPU {
     fn set_y(&mut self, value: u8) {
         self.y = value;
         self.set_nz_flag(value);
+    }
+
+    fn modify(
+        &mut self,
+        bus: &mut impl Bus,
+        mode: Mode,
+        f: impl FnOnce(&mut Self, u8) -> u8,
+    ) -> u8 {
+        let operand = self.operand(bus, mode, Access::ReadModifyWrite);
+        let value = self.load(bus, operand);
+        if let Operand::Accumulator = operand {
+            bus.read(self.pc);
+        } else {
+            self.store(bus, operand, value);
+        }
+        let result = f(self, value);
+        self.set_nz_flag(result);
+        self.store(bus, operand, result);
+        result
     }
 }
