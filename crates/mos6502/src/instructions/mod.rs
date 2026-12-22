@@ -15,4 +15,22 @@ impl CPU {
         let operand = self.operand(bus, mode, Access::Read);
         self.load(bus, operand)
     }
+
+    fn implied(&mut self, bus: &mut impl Bus, f: impl FnOnce(&mut Self)) {
+        bus.read(self.pc);
+        f(self);
+    }
+
+    fn set_a(&mut self, value: u8) {
+        self.a = value;
+        self.set_nz_flag(value);
+    }
+    fn set_x(&mut self, value: u8) {
+        self.x = value;
+        self.set_nz_flag(value);
+    }
+    fn set_y(&mut self, value: u8) {
+        self.y = value;
+        self.set_nz_flag(value);
+    }
 }

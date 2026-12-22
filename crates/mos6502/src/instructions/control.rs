@@ -1,4 +1,5 @@
 use crate::addressing::{Access, Mode, Operand};
+use crate::cpu::IRQ_VECTOR;
 use crate::{Bus, CPU};
 
 impl CPU {
@@ -12,9 +13,9 @@ impl CPU {
 
         let target = self.pc.wrapping_add(offset as u16);
 
-        let unfixed = (self.pc & 0xFF00) | (target & 0x00FF);
-        if unfixed != target {
-            bus.read(unfixed);
+        let dummy_branch_address = (self.pc & 0xFF00) | (target & 0x00FF);
+        if dummy_branch_address != target {
+            bus.read(dummy_branch_address);
         }
         self.pc = target;
     }
@@ -53,23 +54,14 @@ impl CPU {
 
     pub(crate) fn brk(&mut self, bus: &mut impl Bus) {
         self.fetch_u8(bus);
-
-        self.push_u16(bus, self.pc);
-        self.push_u8(bus, self.status(true));
-
-        let lo = bus.read(0xFFFE);
-        let hi = bus.read(0xFFFF);
-
-        self.status.interupt_disable = true;
-
-        self.pc = u16::from_le_bytes([lo, hi]);
+        self.interrupt(bus, IRQ_VECTOR, true);
     }
 
     pub(crate) fn jmp(&mut self, bus: &mut impl Bus, mode: Mode) {
         let operand = self.operand(bus, mode, Access::Read);
         let addr = match operand {
-            Operand::Address { addr, .. } => addr,
-            _ => unreachable!("instruction expected"),
+            Operand::Address(addr) => addr,
+            _ => unreachable!("address expected"),
         };
 
         self.pc = addr;
@@ -89,9 +81,7 @@ impl CPU {
 
         let p = self.pop_u8(bus);
         self.set_status(p);
-        let lo = self.pop_u8(bus);
-        let hi = self.pop_u8(bus);
-        self.pc = u16::from_le_bytes([lo, hi]);
+        self.pc = self.pop_u16(bus);
     }
 
     pub(crate) fn rts(&mut self, bus: &mut impl Bus) {
@@ -103,6 +93,6 @@ impl CPU {
     }
 
     pub(crate) fn nop(&mut self, bus: &mut impl Bus) {
-        bus.read(self.pc);
+        self.implied(bus, |_| {});
     }
 }

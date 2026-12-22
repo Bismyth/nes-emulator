@@ -4,8 +4,7 @@ use crate::{Bus, CPU};
 impl CPU {
     pub(crate) fn and(&mut self, bus: &mut impl Bus, mode: Mode) {
         let value = self.read_operand(bus, mode);
-        self.a &= value;
-        self.set_nz_flag(self.a);
+        self.set_a(self.a & value);
     }
 
     pub(crate) fn bit(&mut self, bus: &mut impl Bus, mode: Mode) {
@@ -18,15 +17,11 @@ impl CPU {
 
     pub(crate) fn eor(&mut self, bus: &mut impl Bus, mode: Mode) {
         let value = self.read_operand(bus, mode);
-
-        self.a ^= value;
-        self.set_nz_flag(self.a);
+        self.set_a(self.a ^ value);
     }
 
     pub(crate) fn ora(&mut self, bus: &mut impl Bus, mode: Mode) {
         let value = self.read_operand(bus, mode);
-
-        self.a |= value;
-        self.set_nz_flag(self.a);
+        self.set_a(self.a | value);
     }
 }

@@ -18,8 +18,12 @@ pub(crate) struct Status {
     pub carry: bool,
     pub overflow: bool,
     pub decimal: bool,
-    pub interupt_disable: bool,
+    pub interrupt_disable: bool,
 }
+
+pub(crate) const STACK_BASE: u16 = 0x0100;
+pub(crate) const IRQ_VECTOR: u16 = 0xFFFE;
+pub(crate) const RESET_VECTOR: u16 = 0xFFFC;
 
 impl CPU {
     pub fn set_pc(&mut self, addr: u16) {
@@ -44,13 +48,22 @@ impl CPU {
         bus.read(self.pc);
 
         for _ in 0..3 {
-            bus.read(0x0100 | self.sp as u16);
+            bus.read(self.stack_pointer());
             self.sp = self.sp.wrapping_sub(1);
         }
 
-        self.status.interupt_disable = true;
+        self.status.interrupt_disable = true;
 
-        self.pc = 0xFFFC;
+        self.pc = RESET_VECTOR;
         self.pc = self.fetch_u16(bus);
+    }
+
+    pub(crate) fn interrupt(&mut self, bus: &mut impl Bus, vector: u16, brk: bool) {
+        self.push_u16(bus, self.pc);
+        self.push_u8(bus, self.status(brk));
+        self.status.interrupt_disable = true;
+        let lo = bus.read(vector);
+        let hi = bus.read(vector + 1);
+        self.pc = u16::from_le_bytes([lo, hi]);
     }
 }

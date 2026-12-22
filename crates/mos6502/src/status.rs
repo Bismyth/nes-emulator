@@ -7,7 +7,7 @@ impl CPU {
             | 1 << 5
             | (brk as u8) << 4
             | (self.status.decimal as u8) << 3
-            | (self.status.interupt_disable as u8) << 2
+            | (self.status.interrupt_disable as u8) << 2
             | (self.status.zero as u8) << 1
             | self.status.carry as u8
     }
@@ -16,7 +16,7 @@ impl CPU {
         self.status.negative = p & 0x80 != 0;
         self.status.overflow = p & 0x40 != 0;
         self.status.decimal = p & 0x08 != 0;
-        self.status.interupt_disable = p & 0x04 != 0;
+        self.status.interrupt_disable = p & 0x04 != 0;
         self.status.zero = p & 0x02 != 0;
         self.status.carry = p & 0x01 != 0;
     }

@@ -1,8 +1,22 @@
+use crate::cpu::STACK_BASE;
+
 use super::{Bus, CPU};
 
 impl CPU {
+    pub(crate) fn fetch_u8(&mut self, bus: &mut impl Bus) -> u8 {
+        let value = bus.read(self.pc);
+        self.pc = self.pc.wrapping_add(1);
+        value
+    }
+
+    pub(crate) fn fetch_u16(&mut self, bus: &mut impl Bus) -> u16 {
+        let lo = self.fetch_u8(bus);
+        let hi = self.fetch_u8(bus);
+        u16::from_le_bytes([lo, hi])
+    }
+
     pub(crate) fn stack_pointer(&self) -> u16 {
-        0x0100 | (self.sp as u16)
+        STACK_BASE | (self.sp as u16)
     }
 
     pub(crate) fn push_u8(&mut self, bus: &mut impl Bus, value: u8) {
