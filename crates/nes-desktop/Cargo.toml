@@ -4,5 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+cpal = "0.18.2"
 minifb = "0.29.1"
 nes-core.workspace = true

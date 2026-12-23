@@ -83,6 +83,23 @@ bitflags! {
     }
 }
 
+struct Oam([u8; 256]);
+
+impl Default for Oam {
+    fn default() -> Self {
+        Self([0; 256])
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct SpriteLine {
+    x: u8,
+    attr: u8,
+    low: u8,
+    high: u8,
+    is_zero: bool,
+}
+
 #[derive(Default)]
 pub struct PpuCore {
     dot: u16,
@@ -99,6 +116,11 @@ pub struct PpuCore {
 
     frame_ready: bool,
     frame: Frame,
+
+    oam: Oam,
+    oam_addr: u8,
+    mask: u8,
+    sprite_line: Vec<SpriteLine>,
 }
 
 pub const WIDTH: usize = 256;
@@ -152,6 +174,7 @@ impl PpuCore {
                 self.write_toggle = false;
                 result
             }
+            4 => self.oam.0[self.oam_addr as usize],
             7 => {
                 let addr = self.vram_address;
                 let fetched = bus.read(addr);
@@ -180,8 +203,12 @@ impl PpuCore {
                     self.nmi_pending = true;
                 }
             }
-            1 => {}
-            3 => {}
+            1 => self.mask = value,
+            3 => self.oam_addr = value,
+            4 => {
+                self.oam.0[self.oam_addr as usize] = value;
+                self.oam_addr = self.oam_addr.wrapping_add(1);
+            }
             5 => {}
             6 => {
                 self.vram_address = if self.write_toggle {
@@ -198,7 +225,6 @@ impl PpuCore {
                     bus.write(self.vram_address, value);
                 }
 
-                bus.write(self.vram_address, value);
                 self.increment_address();
             }
             _ => panic!("unhandled ppu write {addr}"),
@@ -207,6 +233,7 @@ impl PpuCore {
 
     fn tick(&mut self, bus: &mut Bus) {
         match (self.scanline, self.dot) {
+            (0..=239, 0) => self.evaluate_sprites(bus, self.scanline),
             (0..=239, 1..=256) => {
                 let x = self.dot - 1;
                 let y = self.scanline;
@@ -227,6 +254,35 @@ impl PpuCore {
     }
 
     fn pixel_colour(&mut self, bus: &mut Bus, x: u16, y: u16) -> u8 {
+        let show_bg = self.mask & 0x08 != 0 && (x >= 8 || self.mask & 0x02 != 0);
+        let show_sprites = self.mask & 0x10 != 0 && (x >= 8 || self.mask & 0x04 != 0);
+
+        let bg = if show_bg {
+            self.background_entry(bus, x, y)
+        } else {
+            0
+        };
+        let sprite = if show_sprites {
+            self.sprite_pixel(x)
+        } else {
+            None
+        };
+
+        if let Some((_, _, true)) = sprite
+            && bg != 0
+            && x != 255
+        {
+            self.status.insert(Status::SPRITE_ZERO_HIT);
+        }
+
+        let entry = match sprite {
+            Some((e, behind, _)) if !behind || bg == 0 => e,
+            _ => bg,
+        };
+        self.palette[entry as usize] & 0x3F
+    }
+
+    fn background_entry(&mut self, bus: &mut Bus, x: u16, y: u16) -> u8 {
         let nametable = 0x2000 + (self.ctrl.bits() & 0x03) as u16 * 0x400;
         let tile = bus.read(nametable + y / 8 * 32 + x / 8) as u16;
 
@@ -245,9 +301,69 @@ impl PpuCore {
         let attr = bus.read(nametable + 0x3C0 + y / 32 * 8 + x / 32);
         let shift = (y / 16 % 2) * 4 + (x / 16 % 2) * 2;
         let group = (attr >> shift) & 0x03;
+        if pixel == 0 { 0 } else { group * 4 + pixel }
+    }
 
-        let entry = if pixel == 0 { 0 } else { group * 4 + pixel };
-        self.palette[entry as usize] & 0x3F
+    fn evaluate_sprites(&mut self, bus: &mut Bus, y: u16) {
+        let tall = self.ctrl.contains(Ctrl::SPRITE_8X16);
+        let height = if tall { 16 } else { 8 };
+
+        self.sprite_line.clear();
+        for (i, s) in self.oam.0.as_chunks::<4>().0.iter().enumerate() {
+            let mut row = y.wrapping_sub(s[0] as u16 + 1);
+            if row >= height {
+                continue;
+            }
+
+            let (tile, attr) = (s[1] as u16, s[2]);
+            if attr & 0x80 != 0 {
+                row = height - 1 - row;
+            }
+
+            let addr = if tall {
+                (tile & 1) * 0x1000 + (tile & 0xFE) * 16 + (row / 8) * 16 + row % 8
+            } else {
+                let table = if self.ctrl.contains(Ctrl::SPRITE_TABLE) {
+                    0x1000
+                } else {
+                    0
+                };
+                table + tile * 16 + row
+            };
+
+            self.sprite_line.push(SpriteLine {
+                x: s[3],
+                attr,
+                low: bus.read(addr),
+                high: bus.read(addr + 8),
+                is_zero: i == 0,
+            });
+        }
+    }
+
+    fn sprite_pixel(&self, x: u16) -> Option<(u8, bool, bool)> {
+        for sprite in &self.sprite_line {
+            let col = x.wrapping_sub(sprite.x as u16);
+            if col >= 8 {
+                continue;
+            }
+
+            let col = if sprite.attr & 0x40 != 0 {
+                7 - col
+            } else {
+                col
+            };
+            let bit = 7 - col;
+            let pixel = ((sprite.high >> bit) & 1) << 1 | ((sprite.low >> bit) & 1);
+            if pixel != 0 {
+                return Some((
+                    0x10 + (sprite.attr & 3) * 4 + pixel,
+                    sprite.attr & 0x20 != 0,
+                    sprite.is_zero,
+                ));
+            }
+        }
+        None
     }
 
     fn incr_dot(&mut self) {

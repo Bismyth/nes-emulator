@@ -1,3 +1,4 @@
+use crate::apu::Apu;
 use crate::controller::Controller;
 
 use super::bus::CpuBus;
@@ -10,6 +11,7 @@ pub struct Nes {
     cartridge: Cartridge,
     cpu: Cpu,
     ppu: Ppu,
+    apu: Apu,
     controller: Controller,
 }
 
@@ -21,6 +23,7 @@ impl Nes {
             cpu: Cpu::default(),
             ppu: Ppu::default(),
             controller: Controller::default(),
+            apu: Apu::new(),
         })
     }
 
@@ -35,6 +38,7 @@ impl Nes {
             &mut self.cartridge,
             &mut self.ppu,
             &mut self.controller,
+            &mut self.apu,
         );
         if nmi {
             self.cpu.nmi(&mut bus);
@@ -49,7 +53,9 @@ impl Nes {
             &mut self.cartridge,
             &mut self.ppu,
             &mut self.controller,
+            &mut self.apu,
         );
+
         self.cpu.reset(&mut bus);
     }
 
@@ -63,5 +69,13 @@ impl Nes {
 
     pub fn set_keys(&mut self, value: u8) {
         self.controller.set_buttons(value);
+    }
+
+    pub fn set_sample_rate(&mut self, hz: u32) {
+        self.apu.sample_rate = hz;
+    }
+
+    pub fn drain_samples(&mut self) -> std::vec::Drain<'_, f32> {
+        self.apu.samples.drain(..)
     }
 }

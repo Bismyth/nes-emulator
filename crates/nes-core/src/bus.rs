@@ -1,3 +1,4 @@
+use crate::apu::Apu;
 use crate::cartridge::Cartridge;
 use crate::controller::Controller;
 use crate::ppu::Ppu;
@@ -8,6 +9,7 @@ pub(crate) struct CpuBus<'a> {
     cartridge: &'a mut Cartridge,
     ppu: &'a mut Ppu,
     controller: &'a mut Controller,
+    apu: &'a mut Apu,
 }
 
 impl<'a> CpuBus<'a> {
@@ -16,16 +18,19 @@ impl<'a> CpuBus<'a> {
         cartridge: &'a mut Cartridge,
         ppu: &'a mut Ppu,
         controller: &'a mut Controller,
+        apu: &'a mut Apu,
     ) -> Self {
         Self {
             ram,
             cartridge,
             ppu,
             controller,
+            apu,
         }
     }
 
     fn tick(&mut self) {
+        self.apu.tick();
         for _ in 0..3 {
             self.ppu.tick(self.cartridge);
         }
@@ -56,6 +61,17 @@ impl Bus for CpuBus<'_> {
                 let target = addr & 0x0007;
                 self.ppu.write(self.cartridge, target, value);
             }
+            0x4000..=0x4007 | 0x4015 => self.apu.write(addr, value),
+            0x4014 => {
+                let page = (value as u16) << 8;
+                self.tick();
+                for i in 0..=255 {
+                    let byte = self.read(page | i);
+                    self.tick();
+                    self.ppu.write(self.cartridge, 4, byte);
+                }
+            }
+
             0x4016 => self.controller.write(value),
             0x8000..=0xFFFF => {
                 self.cartridge.cpu_write(addr, value);
