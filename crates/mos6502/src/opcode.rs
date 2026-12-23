@@ -1,7 +1,7 @@
-use super::{Bus, CPU};
+use super::{Bus, Cpu};
 use crate::addressing::Mode;
 
-impl CPU {
+impl Cpu {
     pub fn step(&mut self, bus: &mut impl Bus) {
         let opcode = self.fetch_u8(bus);
         match opcode {

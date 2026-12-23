@@ -1,7 +1,7 @@
 use crate::addressing::Mode;
-use crate::{Bus, CPU};
+use crate::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     pub(crate) fn add_with_carry(&mut self, value: u8) {
         let sum = self.a as u16 + value as u16 + self.status.carry as u16;
         let result = sum as u8;

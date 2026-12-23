@@ -1,6 +1,6 @@
-use crate::{Bus, CPU};
+use crate::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     pub(crate) fn clc(&mut self, bus: &mut impl Bus) {
         self.implied(bus, |c| c.status.carry = false);
     }

@@ -1,6 +1,6 @@
-use crate::{Bus, CPU};
+use crate::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     pub(crate) fn tax(&mut self, bus: &mut impl Bus) {
         self.implied(bus, |c| c.set_x(c.a));
     }

@@ -1,7 +1,7 @@
 use super::Bus;
 
 #[derive(Default)]
-pub struct CPU {
+pub struct Cpu {
     pub(crate) pc: u16,
     pub(crate) sp: u8,
     pub(crate) a: u8,
@@ -25,7 +25,7 @@ pub(crate) const STACK_BASE: u16 = 0x0100;
 pub(crate) const IRQ_VECTOR: u16 = 0xFFFE;
 pub(crate) const RESET_VECTOR: u16 = 0xFFFC;
 
-impl CPU {
+impl Cpu {
     pub fn set_pc(&mut self, addr: u16) {
         self.pc = addr
     }

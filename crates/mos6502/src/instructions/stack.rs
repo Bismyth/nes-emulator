@@ -1,6 +1,6 @@
-use crate::{Bus, CPU};
+use crate::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     pub(crate) fn pha(&mut self, bus: &mut impl Bus) {
         bus.read(self.pc);
         self.push_u8(bus, self.a);

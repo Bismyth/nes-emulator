@@ -1,7 +1,7 @@
 use crate::addressing::Mode;
-use crate::{Bus, CPU};
+use crate::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     pub(crate) fn asl(&mut self, bus: &mut impl Bus, mode: Mode) {
         self.modify(bus, mode, |cpu, v| {
             cpu.status.carry = v & 0x80 != 0;

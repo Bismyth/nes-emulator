@@ -5,7 +5,7 @@ mod memory;
 mod opcode;
 mod status;
 
-pub use cpu::CPU;
+pub use cpu::Cpu;
 
 pub trait Bus {
     fn read(&mut self, addr: u16) -> u8;

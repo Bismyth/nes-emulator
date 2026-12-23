@@ -1,6 +1,6 @@
 use std::fs;
 
-use mos6502::{Bus, CPU};
+use mos6502::{Bus, Cpu};
 
 struct NestestBus {
     memory: [u8; 0x10000],
@@ -47,8 +47,8 @@ impl Bus for NestestBus {
     }
 
     fn write(&mut self, addr: u16, value: u8) {
-        self.memory[addr as usize] = value;
         self.tick();
+        self.memory[addr as usize] = value;
     }
 }
 
@@ -82,7 +82,7 @@ fn check(actual: &str, line: &str, previous_line: Option<&str>) {
 fn test_from_log() {
     let mut bus = NestestBus::new();
     bus.load_rom(&nestest_rom());
-    let mut cpu = CPU::default();
+    let mut cpu = Cpu::default();
 
     cpu.reset(&mut bus);
     cpu.set_pc(0xC000);

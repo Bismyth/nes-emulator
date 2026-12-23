@@ -1,7 +1,7 @@
 use crate::addressing::{Access, Mode};
-use crate::{Bus, CPU};
+use crate::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     pub(crate) fn lda(&mut self, bus: &mut impl Bus, mode: Mode) {
         let value = self.read_operand(bus, mode);
 

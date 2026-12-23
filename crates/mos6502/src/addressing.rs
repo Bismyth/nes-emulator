@@ -1,4 +1,4 @@
-use super::{Bus, CPU};
+use super::{Bus, Cpu};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Mode {
@@ -50,7 +50,7 @@ fn wrapping_read_u16(bus: &mut impl Bus, ptr: u16) -> u16 {
     u16::from_le_bytes([lo, hi])
 }
 
-impl CPU {
+impl Cpu {
     pub(super) fn operand(&mut self, bus: &mut impl Bus, mode: Mode, access: Access) -> Operand {
         match mode {
             Mode::Implied => {

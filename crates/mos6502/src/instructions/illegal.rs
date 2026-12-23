@@ -1,9 +1,9 @@
 use crate::{
-    Bus, CPU,
+    Bus, Cpu,
     addressing::{Access, Mode},
 };
 
-impl CPU {
+impl Cpu {
     pub(crate) fn read_nop(&mut self, bus: &mut impl Bus, mode: Mode) {
         self.read_operand(bus, mode);
     }

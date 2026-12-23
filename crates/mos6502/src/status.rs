@@ -1,6 +1,6 @@
-use super::CPU;
+use super::Cpu;
 
-impl CPU {
+impl Cpu {
     pub(crate) fn status(&self, brk: bool) -> u8 {
         (self.status.negative as u8) << 7
             | (self.status.overflow as u8) << 6

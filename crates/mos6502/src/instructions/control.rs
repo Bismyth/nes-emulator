@@ -1,8 +1,8 @@
 use crate::addressing::{Access, Mode, Operand};
 use crate::cpu::IRQ_VECTOR;
-use crate::{Bus, CPU};
+use crate::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     fn branch(&mut self, bus: &mut impl Bus, taken: bool) {
         let offset = self.fetch_u8(bus) as i8;
         if !taken {

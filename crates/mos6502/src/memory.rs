@@ -1,8 +1,8 @@
 use crate::cpu::STACK_BASE;
 
-use super::{Bus, CPU};
+use super::{Bus, Cpu};
 
-impl CPU {
+impl Cpu {
     pub(crate) fn fetch_u8(&mut self, bus: &mut impl Bus) -> u8 {
         let value = bus.read(self.pc);
         self.pc = self.pc.wrapping_add(1);
