@@ -8,22 +8,22 @@ struct INESHeader {
     prg_rom_size: u8,
     chr_rom_size: u8,
     mirroring: Mirroring,
-    // mapper: u8,
+    mapper: u8,
 }
 
 impl INESHeader {
     pub fn new(v: &[u8; 16]) -> Self {
-        // let mapper = (v[7] & 0xF0) | (v[6] >> 4);
+        let mapper = (v[7] & 0xF0) | (v[6] >> 4);
 
         Self {
             mirroring: if v[6] & 0x1 == 0 {
-                Mirroring::Vertical
-            } else {
                 Mirroring::Horizontal
+            } else {
+                Mirroring::Vertical
             },
             prg_rom_size: v[4],
             chr_rom_size: v[5],
-            // mapper,
+            mapper,
         }
     }
 }
@@ -74,8 +74,8 @@ struct Mapper0 {
 trait Mapper {
     fn cpu_read(&mut self, addr: u16) -> u8;
     fn cpu_write(&mut self, addr: u16, value: u8);
-    fn ppu_read(&mut self, addr: u16, vram: &[u8; 0x800]) -> u8;
-    fn ppu_write(&mut self, addr: u16, value: u8);
+    fn ppu_read(&mut self, addr: u16, vram: &mut [u8; 0x800]) -> u8;
+    fn ppu_write(&mut self, addr: u16, value: u8, vram: &mut [u8; 0x800]);
 }
 
 impl Mapper0 {
@@ -102,14 +102,18 @@ impl Mapper for Mapper0 {
         self.data.prg_rom[offset % self.data.prg_rom.len()] = value;
     }
 
-    fn ppu_read(&mut self, addr: u16, vram: &[u8; 0x800]) -> u8 {
+    fn ppu_read(&mut self, addr: u16, vram: &mut [u8; 0x800]) -> u8 {
         match addr {
             0x0000..=0x1FFF => self.data.chr_rom[addr as usize],
             _ => vram[self.mirror(addr)],
         }
     }
 
-    fn ppu_write(&mut self, _: u16, _: u8) {}
+    fn ppu_write(&mut self, addr: u16, value: u8, vram: &mut [u8; 0x800]) {
+        if (0x2000..=0x3FFF).contains(&addr) {
+            vram[self.mirror(addr)] = value;
+        }
+    }
 }
 
 pub struct Cartridge {
@@ -119,8 +123,14 @@ pub struct Cartridge {
 impl Cartridge {
     pub fn new(data: &[u8]) -> Result<Self, &'static str> {
         let data = CartridgeData::new(data)?;
+
+        let m = match data.header.mapper {
+            0 => Ok(Mapper0 { data }),
+            _ => Err("unsupported mapper"),
+        }?;
+
         Ok(Self {
-            mapper: Box::new(Mapper0 { data }),
+            mapper: Box::new(m),
         })
     }
 
@@ -132,11 +142,11 @@ impl Cartridge {
         self.mapper.cpu_write(addr, value);
     }
 
-    pub fn ppu_read(&mut self, addr: u16, vram: &[u8; 0x800]) -> u8 {
+    pub fn ppu_read(&mut self, addr: u16, vram: &mut [u8; 0x800]) -> u8 {
         self.mapper.ppu_read(addr, vram)
     }
 
-    pub fn ppu_write(&mut self, addr: u16, value: u8) {
-        self.mapper.ppu_write(addr, value);
+    pub fn ppu_write(&mut self, addr: u16, value: u8, vram: &mut [u8; 0x800]) {
+        self.mapper.ppu_write(addr, value, vram);
     }
 }

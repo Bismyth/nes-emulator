@@ -4,4 +4,5 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+bitflags = "2.13.2"
 mos6502.workspace = true

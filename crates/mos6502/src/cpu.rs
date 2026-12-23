@@ -22,6 +22,7 @@ pub(crate) struct Status {
 }
 
 pub(crate) const STACK_BASE: u16 = 0x0100;
+pub(crate) const NMI_VECTOR: u16 = 0xFFFA;
 pub(crate) const IRQ_VECTOR: u16 = 0xFFFE;
 pub(crate) const RESET_VECTOR: u16 = 0xFFFC;
 
@@ -56,6 +57,10 @@ impl Cpu {
 
         self.pc = RESET_VECTOR;
         self.pc = self.fetch_u16(bus);
+    }
+
+    pub fn nmi(&mut self, bus: &mut impl Bus) {
+        self.interrupt(bus, NMI_VECTOR, false);
     }
 
     pub(crate) fn interrupt(&mut self, bus: &mut impl Bus, vector: u16, brk: bool) {

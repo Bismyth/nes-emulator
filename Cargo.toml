@@ -8,3 +8,4 @@ edition = "2024"
 
 [workspace.dependencies]
 mos6502 = { path = "crates/mos6502" }
+nes-core = { path = "crates/nes-core" }

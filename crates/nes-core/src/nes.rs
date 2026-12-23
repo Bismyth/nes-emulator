@@ -1,24 +1,26 @@
+use crate::controller::Controller;
+
 use super::bus::CpuBus;
 use super::cartridge::Cartridge;
 use super::ppu::Ppu;
 use mos6502::Cpu;
 
 pub struct Nes {
-    pub ram: [u8; 0x800],
-    pub vram: [u8; 0x800],
-    pub cartridge: Cartridge,
+    ram: [u8; 0x800],
+    cartridge: Cartridge,
     cpu: Cpu,
     ppu: Ppu,
+    controller: Controller,
 }
 
 impl Nes {
     pub fn new(data: &[u8]) -> Result<Self, &'static str> {
         Ok(Self {
             ram: [0; 0x800],
-            vram: [0; 0x800],
             cartridge: Cartridge::new(data)?,
             cpu: Cpu::default(),
             ppu: Ppu::default(),
+            controller: Controller::default(),
         })
     }
 
@@ -27,12 +29,39 @@ impl Nes {
     }
 
     pub fn step(&mut self) {
+        let nmi = self.ppu.take_nmi();
         let mut bus = CpuBus::new(
             &mut self.ram,
             &mut self.cartridge,
             &mut self.ppu,
-            &mut self.vram,
+            &mut self.controller,
         );
-        self.cpu.step(&mut bus);
+        if nmi {
+            self.cpu.nmi(&mut bus);
+        } else {
+            self.cpu.step(&mut bus);
+        }
+    }
+
+    pub fn reset(&mut self) {
+        let mut bus = CpuBus::new(
+            &mut self.ram,
+            &mut self.cartridge,
+            &mut self.ppu,
+            &mut self.controller,
+        );
+        self.cpu.reset(&mut bus);
+    }
+
+    pub fn frame(&self) -> &[u8] {
+        self.ppu.frame()
+    }
+
+    pub fn take_frame_ready(&mut self) -> bool {
+        self.ppu.take_frame_ready()
+    }
+
+    pub fn set_keys(&mut self, value: u8) {
+        self.controller.set_buttons(value);
     }
 }

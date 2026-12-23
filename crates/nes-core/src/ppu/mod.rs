@@ -1,17 +1,263 @@
-#[derive(Default)]
-pub struct Ppu {}
+use crate::cartridge::Cartridge;
+use bitflags::bitflags;
 
-pub trait Bus {
-    fn read(&mut self, addr: u16) -> u8;
-    fn write(&mut self, addr: u16, value: u8);
+pub struct Ppu {
+    core: PpuCore,
+    vram: [u8; 0x800],
+}
+
+impl Default for Ppu {
+    fn default() -> Self {
+        Self {
+            core: PpuCore::default(),
+            vram: [0; 0x800],
+        }
+    }
+}
+
+struct Bus<'a> {
+    vram: &'a mut [u8; 0x800],
+    cartridge: &'a mut Cartridge,
+}
+
+impl<'a> Bus<'a> {
+    fn new(vram: &'a mut [u8; 0x800], cartridge: &'a mut Cartridge) -> Self {
+        Self { vram, cartridge }
+    }
+
+    fn read(&mut self, addr: u16) -> u8 {
+        self.cartridge.ppu_read(addr, self.vram)
+    }
+
+    fn write(&mut self, addr: u16, value: u8) {
+        self.cartridge.ppu_write(addr, value, self.vram);
+    }
 }
 
 impl Ppu {
-    pub fn read(&mut self, addr: u16) -> u8 {
-        addr as u8
+    pub fn tick(&mut self, cartridge: &mut Cartridge) {
+        let mut bus = Bus::new(&mut self.vram, cartridge);
+        self.core.tick(&mut bus);
     }
 
-    pub fn write(&mut self, addr: u16, value: u8) {}
+    pub fn read(&mut self, cartridge: &mut Cartridge, addr: u16) -> u8 {
+        let mut bus = Bus::new(&mut self.vram, cartridge);
+        self.core.read(&mut bus, addr)
+    }
 
-    pub fn tick(&mut self, bus: &mut impl Bus) {}
+    pub fn write(&mut self, cartridge: &mut Cartridge, addr: u16, value: u8) {
+        let mut bus = Bus::new(&mut self.vram, cartridge);
+        self.core.write(&mut bus, addr, value);
+    }
+
+    pub fn take_nmi(&mut self) -> bool {
+        self.core.take_nmi()
+    }
+
+    pub fn frame(&self) -> &[u8] {
+        &self.core.frame.0
+    }
+
+    pub fn take_frame_ready(&mut self) -> bool {
+        self.core.take_frame_ready()
+    }
+}
+
+bitflags! {
+    #[derive(Clone, Copy, Default)]
+    pub struct Ctrl: u8 {
+        const NAMETABLE_X     = 1 << 0;
+        const NAMETABLE_Y     = 1 << 1;
+        const INCREMENT_32    = 1 << 2;
+        const SPRITE_TABLE    = 1 << 3;
+        const BG_TABLE        = 1 << 4;
+        const SPRITE_8X16     = 1 << 5;
+        const MASTER_SLAVE    = 1 << 6;
+        const NMI_ENABLE      = 1 << 7;
+    }
+    #[derive(Clone, Copy, Default)]
+     pub struct Status: u8 {
+        const SPRITE_OVERFLOW = 1 << 5;
+        const SPRITE_ZERO_HIT = 1 << 6;
+        const VBLANK          = 1 << 7;
+    }
+}
+
+#[derive(Default)]
+pub struct PpuCore {
+    dot: u16,
+    scanline: u16,
+    ctrl: Ctrl,
+    status: Status,
+    nmi_pending: bool,
+
+    palette: [u8; 32],
+
+    vram_address: u16,
+    write_toggle: bool,
+    read_buffer: u8,
+
+    frame_ready: bool,
+    frame: Frame,
+}
+
+pub const WIDTH: usize = 256;
+pub const HEIGHT: usize = 240;
+
+pub struct Frame(pub [u8; WIDTH * HEIGHT]);
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self([0; WIDTH * HEIGHT])
+    }
+}
+
+fn palette_index(addr: u16) -> usize {
+    let i = (addr & 0x1F) as usize;
+    if i >= 0x10 && i.is_multiple_of(4) {
+        i - 0x10
+    } else {
+        i
+    }
+}
+
+impl PpuCore {
+    fn take_nmi(&mut self) -> bool {
+        let result = self.nmi_pending;
+        self.nmi_pending = false;
+        result
+    }
+
+    fn take_frame_ready(&mut self) -> bool {
+        let result = self.frame_ready;
+        self.frame_ready = false;
+        result
+    }
+
+    fn increment_address(&mut self) {
+        let step = if self.ctrl.contains(Ctrl::INCREMENT_32) {
+            32
+        } else {
+            1
+        };
+
+        self.vram_address = (self.vram_address + step) & 0x3FFF;
+    }
+
+    fn read(&mut self, bus: &mut Bus, addr: u16) -> u8 {
+        match addr {
+            2 => {
+                let result = self.status.bits();
+                self.status.remove(Status::VBLANK);
+                self.write_toggle = false;
+                result
+            }
+            7 => {
+                let addr = self.vram_address;
+                let fetched = bus.read(addr);
+                let result = if addr >= 0x3F00 {
+                    self.palette[palette_index(addr)]
+                } else {
+                    self.read_buffer
+                };
+                self.read_buffer = fetched;
+                self.increment_address();
+                result
+            }
+            _ => panic!("unhandled ppu read {addr}"),
+        }
+    }
+
+    fn write(&mut self, bus: &mut Bus, addr: u16, value: u8) {
+        match addr {
+            0 => {
+                let was_enabled = self.ctrl.contains(Ctrl::NMI_ENABLE);
+                self.ctrl = Ctrl::from_bits_retain(value);
+                if !was_enabled
+                    && self.ctrl.contains(Ctrl::NMI_ENABLE)
+                    && self.status.contains(Status::VBLANK)
+                {
+                    self.nmi_pending = true;
+                }
+            }
+            1 => {}
+            3 => {}
+            5 => {}
+            6 => {
+                self.vram_address = if self.write_toggle {
+                    (self.vram_address & 0xFF00) | value as u16
+                } else {
+                    ((value as u16 & 0x3F) << 8) | (self.vram_address & 0x00FF)
+                };
+                self.write_toggle = !self.write_toggle;
+            }
+            7 => {
+                if self.vram_address >= 0x3F00 {
+                    self.palette[palette_index(self.vram_address)] = value & 0x3F;
+                } else {
+                    bus.write(self.vram_address, value);
+                }
+
+                bus.write(self.vram_address, value);
+                self.increment_address();
+            }
+            _ => panic!("unhandled ppu write {addr}"),
+        }
+    }
+
+    fn tick(&mut self, bus: &mut Bus) {
+        match (self.scanline, self.dot) {
+            (0..=239, 1..=256) => {
+                let x = self.dot - 1;
+                let y = self.scanline;
+                let index = (y as usize) * WIDTH + (x as usize);
+                self.frame.0[index] = self.pixel_colour(bus, x, y);
+            }
+            (241, 1) => {
+                self.status.set(Status::VBLANK, true);
+                self.frame_ready = true;
+                if self.ctrl.contains(Ctrl::NMI_ENABLE) {
+                    self.nmi_pending = true;
+                }
+            }
+            (261, 1) => self.status = Status::empty(),
+            _ => {}
+        }
+        self.incr_dot();
+    }
+
+    fn pixel_colour(&mut self, bus: &mut Bus, x: u16, y: u16) -> u8 {
+        let nametable = 0x2000 + (self.ctrl.bits() & 0x03) as u16 * 0x400;
+        let tile = bus.read(nametable + y / 8 * 32 + x / 8) as u16;
+
+        let patterns: u16 = if self.ctrl.contains(Ctrl::BG_TABLE) {
+            0x1000
+        } else {
+            0
+        };
+        let row = patterns + tile * 16 + y % 8;
+        let lo = bus.read(row);
+        let hi = bus.read(row + 8);
+
+        let bit = 7 - x % 8;
+        let pixel = ((hi >> bit) & 1) << 1 | ((lo >> bit) & 1);
+
+        let attr = bus.read(nametable + 0x3C0 + y / 32 * 8 + x / 32);
+        let shift = (y / 16 % 2) * 4 + (x / 16 % 2) * 2;
+        let group = (attr >> shift) & 0x03;
+
+        let entry = if pixel == 0 { 0 } else { group * 4 + pixel };
+        self.palette[entry as usize] & 0x3F
+    }
+
+    fn incr_dot(&mut self) {
+        self.dot += 1;
+        if self.dot >= 341 {
+            self.dot %= 341;
+            self.scanline += 1;
+            if self.scanline > 261 {
+                self.scanline = 0;
+            }
+        }
+    }
 }
