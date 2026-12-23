@@ -77,7 +77,7 @@ struct Mapper0 {
     data: CartridgeData,
 }
 
-trait Mapper {
+trait Mapper: Send {
     fn cpu_read(&mut self, addr: u16) -> u8;
     fn cpu_write(&mut self, addr: u16, value: u8);
     fn ppu_read(&mut self, addr: u16, vram: &mut [u8; 0x800]) -> u8;
@@ -97,15 +97,16 @@ impl Mapper0 {
 
 impl Mapper for Mapper0 {
     fn cpu_read(&mut self, addr: u16) -> u8 {
-        debug_assert!(addr >= 0x8000);
+        // debug_assert!(addr >= 0x8000);
         let offset = (addr - 0x8000) as usize;
         self.data.prg_rom[offset % self.data.prg_rom.len()]
     }
 
-    fn cpu_write(&mut self, addr: u16, value: u8) {
-        debug_assert!(addr >= 0x8000);
-        let offset = (addr - 0x8000) as usize;
-        self.data.prg_rom[offset % self.data.prg_rom.len()] = value;
+    fn cpu_write(&mut self, _: u16, _: u8) {
+        // debug_assert!(addr >= 0x8000);
+
+        // let offset = (addr - 0x8000) as usize;
+        // self.data.prg_rom[offset % self.data.prg_rom.len()] = value;
     }
 
     fn ppu_read(&mut self, addr: u16, vram: &mut [u8; 0x800]) -> u8 {
