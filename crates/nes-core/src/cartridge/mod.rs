@@ -35,6 +35,7 @@ struct CartridgeData {
     header: INESHeader,
     prg_rom: Box<[u8]>,
     chr_rom: Box<[u8]>,
+    chr_is_ram: bool,
 }
 
 impl CartridgeData {
@@ -54,15 +55,20 @@ impl CartridgeData {
         fp += prg_len;
 
         let chr_len = header.chr_rom_size as usize * CHR_CHUNK_SIZE;
-        let chr_rom: Box<[u8]> = data
-            .get(fp..fp + chr_len)
-            .ok_or("CHR ROM too short")?
-            .into();
+        let chr_is_ram = header.chr_rom_size == 0;
+        let chr_rom: Box<[u8]> = if chr_is_ram {
+            vec![0; CHR_CHUNK_SIZE].into_boxed_slice()
+        } else {
+            data.get(fp..fp + chr_len)
+                .ok_or("CHR ROM too short")?
+                .into()
+        };
 
         Ok(Self {
             header,
             prg_rom,
             chr_rom,
+            chr_is_ram,
         })
     }
 }
@@ -110,8 +116,13 @@ impl Mapper for Mapper0 {
     }
 
     fn ppu_write(&mut self, addr: u16, value: u8, vram: &mut [u8; 0x800]) {
-        if (0x2000..=0x3FFF).contains(&addr) {
-            vram[self.mirror(addr)] = value;
+        match addr {
+            0x0000..=0x1FFF => {
+                if self.data.chr_is_ram {
+                    self.data.chr_rom[addr as usize] = value;
+                }
+            }
+            _ => vram[self.mirror(addr)] = value,
         }
     }
 }

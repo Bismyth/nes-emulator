@@ -15,15 +15,10 @@ use nes_core::Nes;
 use crate::{controller::poll_keys, palette::get_palette};
 
 fn main() -> Result<(), &'static str> {
-    let rom_data =
-        fs::read("roms/Donkey Kong (Japan).nes").map_err(|_| "failed to load nes file")?;
+    let rom_data = fs::read("roms/allpads.nes").map_err(|_| "failed to load nes file")?;
     let mut nes = Nes::new(&rom_data)?;
 
     nes.reset();
-
-    for _ in 0..300_000 {
-        nes.step();
-    }
 
     let mut window = Window::new(
         "NES",

@@ -100,6 +100,54 @@ struct SpriteLine {
     is_zero: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+struct VramAddr(u16);
+
+impl VramAddr {
+    const COARSE_X: u16 = 0x1F;
+    const COARSE_Y: u16 = 0x3E0;
+    const NAMETABLE_X: u16 = 0x400;
+    const NAMETABLE_Y: u16 = 0x800;
+    const FINE_Y: u16 = 0x7000;
+
+    fn get(self, mask: u16) -> u16 {
+        (self.0 & mask) >> mask.trailing_zeros()
+    }
+
+    fn set(&mut self, mask: u16, value: u16) {
+        self.0 = (self.0 & !mask) | ((value << mask.trailing_zeros()) & mask);
+    }
+
+    fn copy_from(&mut self, other: Self, mask: u16) {
+        self.0 = (self.0 & !mask) | (other.0 & mask);
+    }
+
+    fn incr_x(&mut self) {
+        if self.get(VramAddr::COARSE_X) == 31 {
+            self.set(VramAddr::COARSE_X, 0);
+            self.0 ^= VramAddr::NAMETABLE_X;
+        } else {
+            self.0 += 1;
+        }
+    }
+
+    fn incr_y(&mut self) {
+        let fine_y = self.get(VramAddr::FINE_Y) + 1;
+
+        self.set(VramAddr::FINE_Y, fine_y & 0x7);
+        if fine_y & 8 != 0 {
+            match self.get(VramAddr::COARSE_Y) {
+                29 => {
+                    self.set(VramAddr::COARSE_Y, 0);
+                    self.0 ^= VramAddr::NAMETABLE_Y;
+                }
+                31 => self.set(VramAddr::COARSE_Y, 0),
+                y => self.set(VramAddr::COARSE_Y, y + 1),
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct PpuCore {
     dot: u16,
@@ -110,7 +158,11 @@ pub struct PpuCore {
 
     palette: [u8; 32],
 
-    vram_address: u16,
+    v: VramAddr,
+    t: VramAddr,
+
+    fine_x: u8,
+
     write_toggle: bool,
     read_buffer: u8,
 
@@ -163,7 +215,7 @@ impl PpuCore {
             1
         };
 
-        self.vram_address = (self.vram_address + step) & 0x3FFF;
+        self.v.0 = (self.v.0 + step) & 0x7FFF;
     }
 
     fn read(&mut self, bus: &mut Bus, addr: u16) -> u8 {
@@ -176,7 +228,7 @@ impl PpuCore {
             }
             4 => self.oam.0[self.oam_addr as usize],
             7 => {
-                let addr = self.vram_address;
+                let addr = self.v.0 & 0x3FFF;
                 let fetched = bus.read(addr);
                 let result = if addr >= 0x3F00 {
                     self.palette[palette_index(addr)]
@@ -187,7 +239,7 @@ impl PpuCore {
                 self.increment_address();
                 result
             }
-            _ => panic!("unhandled ppu read {addr}"),
+            _ => 0,
         }
     }
 
@@ -202,6 +254,10 @@ impl PpuCore {
                 {
                     self.nmi_pending = true;
                 }
+                self.t.set(
+                    VramAddr::NAMETABLE_X | VramAddr::NAMETABLE_Y,
+                    (value & 3) as u16,
+                );
             }
             1 => self.mask = value,
             3 => self.oam_addr = value,
@@ -209,25 +265,36 @@ impl PpuCore {
                 self.oam.0[self.oam_addr as usize] = value;
                 self.oam_addr = self.oam_addr.wrapping_add(1);
             }
-            5 => {}
-            6 => {
-                self.vram_address = if self.write_toggle {
-                    (self.vram_address & 0xFF00) | value as u16
+            5 => {
+                if self.write_toggle {
+                    self.t.set(VramAddr::COARSE_Y, (value >> 3) as u16);
+                    self.t.set(VramAddr::FINE_Y, (value & 7) as u16);
                 } else {
-                    ((value as u16 & 0x3F) << 8) | (self.vram_address & 0x00FF)
-                };
+                    self.t.set(VramAddr::COARSE_X, (value >> 3) as u16);
+                    self.fine_x = value & 7
+                }
+                self.write_toggle = !self.write_toggle;
+            }
+            6 => {
+                if self.write_toggle {
+                    self.t.set(0xFF, value as u16);
+                    self.v.0 = self.t.0;
+                } else {
+                    self.t.set(0x7F00, (value & 0x3F) as u16);
+                }
                 self.write_toggle = !self.write_toggle;
             }
             7 => {
-                if self.vram_address >= 0x3F00 {
-                    self.palette[palette_index(self.vram_address)] = value & 0x3F;
+                let addr = self.v.0 & 0x3FFF;
+                if addr >= 0x3F00 {
+                    self.palette[palette_index(addr)] = value & 0x3F;
                 } else {
-                    bus.write(self.vram_address, value);
+                    bus.write(addr, value);
                 }
 
                 self.increment_address();
             }
-            _ => panic!("unhandled ppu write {addr}"),
+            _ => {}
         }
     }
 
@@ -236,9 +303,8 @@ impl PpuCore {
             (0..=239, 0) => self.evaluate_sprites(bus, self.scanline),
             (0..=239, 1..=256) => {
                 let x = self.dot - 1;
-                let y = self.scanline;
-                let index = (y as usize) * WIDTH + (x as usize);
-                self.frame.0[index] = self.pixel_colour(bus, x, y);
+                let index = (self.scanline as usize) * WIDTH + (x as usize);
+                self.frame.0[index] = self.pixel_colour(bus, x);
             }
             (241, 1) => {
                 self.status.set(Status::VBLANK, true);
@@ -250,15 +316,37 @@ impl PpuCore {
             (261, 1) => self.status = Status::empty(),
             _ => {}
         }
+
+        let rendering = self.mask & 0x18 != 0;
+        let render_line = matches!(self.scanline, 0..=239 | 261);
+        if rendering && render_line {
+            if self.dot >= 8 && self.dot <= 256 && self.dot.is_multiple_of(8) {
+                self.v.incr_x();
+            }
+            if self.dot == 256 {
+                self.v.incr_y();
+            }
+            if self.dot == 257 {
+                self.v
+                    .copy_from(self.t, VramAddr::COARSE_X | VramAddr::NAMETABLE_X);
+            }
+            if self.scanline == 261 && self.dot >= 280 && self.dot <= 304 {
+                self.v.copy_from(
+                    self.t,
+                    VramAddr::FINE_Y | VramAddr::COARSE_Y | VramAddr::NAMETABLE_Y,
+                );
+            }
+        }
+
         self.incr_dot();
     }
 
-    fn pixel_colour(&mut self, bus: &mut Bus, x: u16, y: u16) -> u8 {
+    fn pixel_colour(&mut self, bus: &mut Bus, x: u16) -> u8 {
         let show_bg = self.mask & 0x08 != 0 && (x >= 8 || self.mask & 0x02 != 0);
         let show_sprites = self.mask & 0x10 != 0 && (x >= 8 || self.mask & 0x04 != 0);
 
         let bg = if show_bg {
-            self.background_entry(bus, x, y)
+            self.background_entry(bus, x)
         } else {
             0
         };
@@ -282,25 +370,33 @@ impl PpuCore {
         self.palette[entry as usize] & 0x3F
     }
 
-    fn background_entry(&mut self, bus: &mut Bus, x: u16, y: u16) -> u8 {
-        let nametable = 0x2000 + (self.ctrl.bits() & 0x03) as u16 * 0x400;
-        let tile = bus.read(nametable + y / 8 * 32 + x / 8) as u16;
+    fn background_entry(&mut self, bus: &mut Bus, x: u16) -> u8 {
+        let column = x % 8 + self.fine_x as u16;
+        let mut addr = self.v;
+        if column >= 8 {
+            addr.incr_x();
+        }
+        let tile = bus.read(0x2000 | (addr.0 & 0x0FFF)) as u16;
 
         let patterns: u16 = if self.ctrl.contains(Ctrl::BG_TABLE) {
             0x1000
         } else {
             0
         };
-        let row = patterns + tile * 16 + y % 8;
+        let row = patterns + tile * 16 + addr.get(VramAddr::FINE_Y);
         let lo = bus.read(row);
         let hi = bus.read(row + 8);
 
-        let bit = 7 - x % 8;
+        let bit = 7 - column % 8;
         let pixel = ((hi >> bit) & 1) << 1 | ((lo >> bit) & 1);
 
-        let attr = bus.read(nametable + 0x3C0 + y / 32 * 8 + x / 32);
-        let shift = (y / 16 % 2) * 4 + (x / 16 % 2) * 2;
+        let coarse_x = addr.get(VramAddr::COARSE_X);
+        let coarse_y = addr.get(VramAddr::COARSE_Y);
+        let attr_addr = 0x23C0 | (addr.0 & 0x0C00) | (coarse_y / 4) << 3 | (coarse_x / 4);
+        let attr = bus.read(attr_addr);
+        let shift = (coarse_y & 2) * 2 + (coarse_x & 2);
         let group = (attr >> shift) & 0x03;
+
         if pixel == 0 { 0 } else { group * 4 + pixel }
     }
 

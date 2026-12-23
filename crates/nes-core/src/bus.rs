@@ -61,7 +61,7 @@ impl Bus for CpuBus<'_> {
                 let target = addr & 0x0007;
                 self.ppu.write(self.cartridge, target, value);
             }
-            0x4000..=0x4007 | 0x4015 => self.apu.write(addr, value),
+            0x4000..=0x400F | 0x4015 => self.apu.write(addr, value),
             0x4014 => {
                 let page = (value as u16) << 8;
                 self.tick();
@@ -73,7 +73,7 @@ impl Bus for CpuBus<'_> {
             }
 
             0x4016 => self.controller.write(value),
-            0x8000..=0xFFFF => {
+            0x5000..=0xFFFF => {
                 self.cartridge.cpu_write(addr, value);
             }
             _ => {}

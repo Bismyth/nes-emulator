@@ -2,7 +2,7 @@ use minifb::{Key, Window};
 
 const KEYMAP: [Key; 8] = [
     Key::Z,          // A
-    Key::A,          // B
+    Key::X,          // B
     Key::RightShift, // SELECT
     Key::Enter,      // START
     Key::Up,         // UP
