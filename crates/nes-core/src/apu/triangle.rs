@@ -1,3 +1,5 @@
+use super::length::LengthCounter;
+
 const T_SEQUENCE: [u8; 32] = [
     15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     13, 14, 15,
@@ -5,11 +7,10 @@ const T_SEQUENCE: [u8; 32] = [
 
 #[derive(Default)]
 pub(super) struct Triangle {
-    enabled: bool,
     period: u16,
     timer: u16,
     step: u8,
-    length: u8,
+    length: LengthCounter,
     halt: bool,
     linear: u8,
     linear_reload_value: u8,
@@ -20,7 +21,7 @@ impl Triangle {
     pub(super) fn tick(&mut self) {
         if self.timer == 0 {
             self.timer = self.period;
-            if self.length > 0 && self.linear > 0 {
+            if self.length.active() && self.linear > 0 {
                 self.step = (self.step + 1) % 32;
             }
         } else {
@@ -32,15 +33,14 @@ impl Triangle {
         match reg {
             0 => {
                 self.halt = (value >> 7) != 0;
+                self.length.set_halt(self.halt);
                 self.linear_reload_value = value & 0x7F;
             }
             2 => self.period = (self.period & 0x700) | value as u16,
             3 => {
                 self.period = (self.period & 0x0FF) | (u16::from(value & 7) << 8);
                 self.linear_reload = true;
-                if self.enabled {
-                    self.length = super::LENGTH[(value >> 3) as usize];
-                }
+                self.length.load(value);
             }
             _ => {}
         }
@@ -59,16 +59,11 @@ impl Triangle {
     }
 
     pub(super) fn clock_length(&mut self) {
-        if !self.halt && self.length > 0 {
-            self.length -= 1;
-        }
+        self.length.clock();
     }
 
     pub(super) fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-        if !enabled {
-            self.length = 0;
-        }
+        self.length.set_enabled(enabled);
     }
 
     pub(super) fn output(&self) -> u8 {

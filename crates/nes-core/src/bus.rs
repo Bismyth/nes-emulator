@@ -67,8 +67,7 @@ impl Bus for CpuBus<'_> {
                 self.tick();
                 for i in 0..=255 {
                     let byte = self.read(page | i);
-                    self.tick();
-                    self.ppu.write(self.cartridge, 4, byte);
+                    self.write(0x2004, byte);
                 }
             }
 
