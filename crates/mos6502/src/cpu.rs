@@ -26,6 +26,15 @@ pub(crate) const NMI_VECTOR: u16 = 0xFFFA;
 pub(crate) const IRQ_VECTOR: u16 = 0xFFFE;
 pub(crate) const RESET_VECTOR: u16 = 0xFFFC;
 
+pub struct CpuState {
+    pub pc: u16,
+    pub sp: u8,
+    pub a: u8,
+    pub x: u8,
+    pub y: u8,
+    pub p: u8,
+}
+
 impl Cpu {
     pub fn set_pc(&mut self, addr: u16) {
         self.pc = addr
@@ -60,7 +69,19 @@ impl Cpu {
     }
 
     pub fn nmi(&mut self, bus: &mut impl Bus) {
+        bus.read(self.pc);
+        bus.read(self.pc);
         self.interrupt(bus, NMI_VECTOR, false);
+    }
+
+    pub fn irq(&mut self, bus: &mut impl Bus) -> bool {
+        if self.status.interrupt_disable {
+            return false;
+        }
+        bus.read(self.pc);
+        bus.read(self.pc);
+        self.interrupt(bus, IRQ_VECTOR, false);
+        true
     }
 
     pub(crate) fn interrupt(&mut self, bus: &mut impl Bus, vector: u16, brk: bool) {
@@ -70,5 +91,25 @@ impl Cpu {
         let lo = bus.read(vector);
         let hi = bus.read(vector + 1);
         self.pc = u16::from_le_bytes([lo, hi]);
+    }
+
+    pub fn get_state(&self) -> CpuState {
+        CpuState {
+            pc: self.pc,
+            sp: self.sp,
+            a: self.a,
+            x: self.x,
+            y: self.y,
+            p: self.status(true),
+        }
+    }
+
+    pub fn set_state(&mut self, state: &CpuState) {
+        self.pc = state.pc;
+        self.sp = state.sp;
+        self.a = state.a;
+        self.x = state.x;
+        self.y = state.y;
+        self.set_status(state.p);
     }
 }

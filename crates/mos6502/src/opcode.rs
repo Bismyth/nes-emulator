@@ -248,6 +248,18 @@ impl Cpu {
             0x63 => self.rra(bus, Mode::IndirectX),
             0x73 => self.rra(bus, Mode::IndirectY),
 
+            0x9F => self.sha(bus, Mode::AbsoluteY),
+            0x93 => self.sha(bus, Mode::IndirectY),
+
+            0x9B => self.tas(bus, Mode::AbsoluteY),
+
+            0x9E => self.shx(bus, Mode::AbsoluteY),
+            0x9C => self.shy(bus, Mode::AbsoluteX),
+
+            0xBB => self.las(bus, Mode::AbsoluteY),
+
+            0x0B | 0x2B => self.anc(bus, Mode::Immediate),
+
             _ => panic!("unimplemented opcode {opcode:#04X}"),
         }
     }

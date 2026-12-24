@@ -13,6 +13,7 @@ pub struct Nes {
     ppu: Ppu,
     apu: Apu,
     controller: Controller,
+    open_bus: u8,
 }
 
 impl Nes {
@@ -24,6 +25,7 @@ impl Nes {
             ppu: Ppu::default(),
             controller: Controller::default(),
             apu: Apu::new(),
+            open_bus: 0,
         })
     }
 
@@ -32,6 +34,7 @@ impl Nes {
     }
 
     pub fn step(&mut self) {
+        let irq = self.apu.irq();
         let nmi = self.ppu.take_nmi();
         let mut bus = CpuBus::new(
             &mut self.ram,
@@ -39,10 +42,11 @@ impl Nes {
             &mut self.ppu,
             &mut self.controller,
             &mut self.apu,
+            &mut self.open_bus,
         );
         if nmi {
             self.cpu.nmi(&mut bus);
-        } else {
+        } else if !(irq && self.cpu.irq(&mut bus)) {
             self.cpu.step(&mut bus);
         }
     }
@@ -54,6 +58,7 @@ impl Nes {
             &mut self.ppu,
             &mut self.controller,
             &mut self.apu,
+            &mut self.open_bus,
         );
 
         self.cpu.reset(&mut bus);

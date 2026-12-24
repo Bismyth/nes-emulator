@@ -10,6 +10,7 @@ pub(crate) struct CpuBus<'a> {
     ppu: &'a mut Ppu,
     controller: &'a mut Controller,
     apu: &'a mut Apu,
+    open_bus: &'a mut u8,
 }
 
 impl<'a> CpuBus<'a> {
@@ -19,6 +20,7 @@ impl<'a> CpuBus<'a> {
         ppu: &'a mut Ppu,
         controller: &'a mut Controller,
         apu: &'a mut Apu,
+        open_bus: &'a mut u8,
     ) -> Self {
         Self {
             ram,
@@ -26,6 +28,7 @@ impl<'a> CpuBus<'a> {
             ppu,
             controller,
             apu,
+            open_bus,
         }
     }
 
@@ -39,29 +42,33 @@ impl<'a> CpuBus<'a> {
 
 impl Bus for CpuBus<'_> {
     fn read(&mut self, addr: u16) -> u8 {
-        self.tick();
-        match addr {
+        let value = match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize],
             0x2000..=0x3FFF => {
                 let target = addr & 0x0007;
                 self.ppu.read(self.cartridge, target)
             }
-            0x4016 => self.controller.read(),
+            0x4015 => (self.apu.read_status() & 0xDF) | (*self.open_bus & 0x20),
+            0x4016 => (*self.open_bus & 0xE0) | self.controller.read(),
+            0x4017 => *self.open_bus,
             0x8000..=0xFFFF => self.cartridge.cpu_read(addr),
-            _ => 0,
-        }
+            _ => *self.open_bus,
+        };
+        *self.open_bus = value;
+        value
     }
 
     fn write(&mut self, addr: u16, value: u8) {
         self.tick();
+        *self.open_bus = value;
 
         match addr {
-            0x000..=0x1FFF => self.ram[(addr & 0x07FF) as usize] = value,
+            0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize] = value,
             0x2000..=0x3FFF => {
                 let target = addr & 0x0007;
                 self.ppu.write(self.cartridge, target, value);
             }
-            0x4000..=0x400F | 0x4015 => self.apu.write(addr, value),
+            0x4000..=0x4013 | 0x4015 | 0x4017 => self.apu.write(addr, value),
             0x4014 => {
                 let page = (value as u16) << 8;
                 self.tick();

@@ -18,6 +18,9 @@ pub struct Apu {
     mix_ticks: u32,
     previous_input: f32,
     previous_output: f32,
+    five_step: bool,
+    irq_inhibit: bool,
+    frame_irq: bool,
 }
 
 impl Apu {
@@ -39,13 +42,18 @@ impl Apu {
         self.odd_cycle = !self.odd_cycle;
         self.frame_counter += 1;
 
-        match self.frame_counter {
-            7457 | 22371 => self.quarter_frame(),
-            14913 | 29829 => {
+        match (self.frame_counter, self.five_step) {
+            (7457 | 22371, _) => self.quarter_frame(),
+            (14913, _) | (37281, true) => {
                 self.quarter_frame();
-                self.half_frame()
+                self.half_frame();
             }
-            29830 => self.frame_counter = 0,
+            (29829, false) => {
+                self.quarter_frame();
+                self.half_frame();
+                self.frame_irq |= !self.irq_inhibit;
+            }
+            (29830, false) | (37282, true) => self.frame_counter = 0,
             _ => {}
         }
 
@@ -110,7 +118,28 @@ impl Apu {
                 self.triangle.set_enabled(value & 0x04 != 0);
                 self.noise.set_enabled(value & 0x08 != 0);
             }
+            0x4017 => {
+                self.five_step = value & 0x80 != 0;
+                self.irq_inhibit = value & 0x40 != 0;
+                if self.irq_inhibit {
+                    self.frame_irq = false;
+                }
+                self.frame_counter = 0;
+                if self.five_step {
+                    self.quarter_frame();
+                    self.half_frame();
+                }
+            }
             _ => {}
         }
+    }
+    pub fn irq(&self) -> bool {
+        self.frame_irq
+    }
+    pub fn read_status(&mut self) -> u8 {
+        let status = (self.frame_irq as u8) << 6;
+
+        self.frame_irq = false;
+        status
     }
 }

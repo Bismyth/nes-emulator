@@ -165,6 +165,7 @@ pub struct PpuCore {
 
     write_toggle: bool,
     read_buffer: u8,
+    open_bus: u8,
 
     frame_ready: bool,
     frame: Frame,
@@ -219,9 +220,9 @@ impl PpuCore {
     }
 
     fn read(&mut self, bus: &mut Bus, addr: u16) -> u8 {
-        match addr {
+        let result = match addr {
             2 => {
-                let result = self.status.bits();
+                let result = (self.status.bits() & 0xE0) | (self.open_bus & 0x1F);
                 self.status.remove(Status::VBLANK);
                 self.write_toggle = false;
                 result
@@ -231,7 +232,8 @@ impl PpuCore {
                 let addr = self.v.0 & 0x3FFF;
                 let fetched = bus.read(addr);
                 let result = if addr >= 0x3F00 {
-                    self.palette[palette_index(addr)]
+                    let palette = self.palette[palette_index(addr)];
+                    (self.open_bus & 0xC0) | palette
                 } else {
                     self.read_buffer
                 };
@@ -239,11 +241,14 @@ impl PpuCore {
                 self.increment_address();
                 result
             }
-            _ => 0,
-        }
+            _ => self.open_bus,
+        };
+        self.open_bus = result;
+        result
     }
 
     fn write(&mut self, bus: &mut Bus, addr: u16, value: u8) {
+        self.open_bus = value;
         match addr {
             0 => {
                 let was_enabled = self.ctrl.contains(Ctrl::NMI_ENABLE);

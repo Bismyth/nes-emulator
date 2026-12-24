@@ -40,17 +40,26 @@ fn main() -> Result<(), &'static str> {
 
     let channels = config.channels();
     let rate = config.sample_rate();
+    nes.set_sample_rate(rate);
 
     let queue = Arc::new(Mutex::new(VecDeque::<f32>::new()));
     let consumer = queue.clone();
     let stream_config = config.config();
+    let fade_samples = (rate as usize / 100).max(1);
+    let mut fade_remaining = fade_samples;
     let stream = device
         .build_output_stream(
             stream_config,
             move |out: &mut [f32], _| {
                 let mut q = consumer.lock().unwrap();
                 for frame in out.chunks_mut(channels as usize) {
-                    frame.fill(q.pop_front().unwrap_or(0.0));
+                    if let Some(sample) = q.pop_front() {
+                        let gain = 1.0 - fade_remaining as f32 / fade_samples as f32;
+                        frame.fill(sample * gain);
+                        fade_remaining = fade_remaining.saturating_sub(1);
+                    } else {
+                        frame.fill(0.0);
+                    }
                 }
             },
             |err| eprintln!("audio error: {err}"),
@@ -63,7 +72,6 @@ fn main() -> Result<(), &'static str> {
 
     let master_palette = get_palette("roms/palette.pal")?;
 
-    nes.set_sample_rate(rate);
     window.set_target_fps(0); // turn off minifb's own limiter
     let target = rate as usize / 20; // about 50 ms of audio
 
