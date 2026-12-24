@@ -2,10 +2,8 @@ use libretro::{
     ContentContract, ControllerDevice, Core, GameInfo, InputPort, JoypadButton, PixelFormat,
     Runtime, SystemAvInfo, SystemInfo, fixed_system_av_info,
 };
-use nes_core::Nes;
+use nes_core::{FRAME_HEIGHT, FRAME_WIDTH, Nes};
 
-const WIDTH: u32 = 256;
-const HEIGHT: u32 = 240;
 const SAMPLE_RATE: u32 = 48_000;
 const FPS: f64 = 1_789_773.0 * 3.0 / (341.0 * 262.0);
 const BUTTONS: [JoypadButton; 8] = [
@@ -40,7 +38,7 @@ impl Default for NesLibretro {
     fn default() -> Self {
         Self {
             nes: None,
-            pixels: vec![0; (WIDTH * HEIGHT) as usize],
+            pixels: vec![0; (FRAME_HEIGHT * FRAME_WIDTH) as usize],
             controller_enabled: true,
         }
     }
@@ -87,7 +85,12 @@ impl Core for NesLibretro {
     }
 
     fn av_info(&self) -> SystemAvInfo {
-        fixed_system_av_info(WIDTH, HEIGHT, FPS, f64::from(SAMPLE_RATE))
+        fixed_system_av_info(
+            FRAME_WIDTH as u32,
+            FRAME_HEIGHT as u32,
+            FPS,
+            f64::from(SAMPLE_RATE),
+        )
     }
 
     fn set_controller_port_device(&mut self, port: InputPort, device: ControllerDevice) {
@@ -163,9 +166,9 @@ impl Core for NesLibretro {
             .collect();
         rt.video_refresh_frame(
             &self.pixels,
-            WIDTH,
-            HEIGHT,
-            WIDTH as usize * size_of::<u32>(),
+            FRAME_WIDTH as u32,
+            FRAME_HEIGHT as u32,
+            FRAME_WIDTH as usize * size_of::<u32>(),
         );
         let written = rt.audio_sample_batch(&audio);
         if written < audio.len() {

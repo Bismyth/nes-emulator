@@ -51,7 +51,7 @@ impl Bus for CpuBus<'_> {
             0x4015 => (self.apu.read_status() & 0xDF) | (*self.open_bus & 0x20),
             0x4016 => (*self.open_bus & 0xE0) | self.controller.read(),
             0x4017 => *self.open_bus,
-            0x8000..=0xFFFF => self.cartridge.cpu_read(addr),
+            0x5000..=0xFFFF => self.cartridge.cpu_read(addr).unwrap_or(*self.open_bus),
             _ => *self.open_bus,
         };
         *self.open_bus = value;

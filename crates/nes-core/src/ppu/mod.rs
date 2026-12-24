@@ -1,4 +1,5 @@
 use crate::cartridge::Cartridge;
+use crate::{FRAME_HEIGHT, FRAME_WIDTH};
 use bitflags::bitflags;
 
 pub struct Ppu {
@@ -26,7 +27,7 @@ impl<'a> Bus<'a> {
     }
 
     fn read(&mut self, addr: u16) -> u8 {
-        self.cartridge.ppu_read(addr, self.vram)
+        self.cartridge.ppu_read(addr, self.vram).unwrap_or_default()
     }
 
     fn write(&mut self, addr: u16, value: u8) {
@@ -176,14 +177,11 @@ pub struct PpuCore {
     sprite_line: Vec<SpriteLine>,
 }
 
-pub const WIDTH: usize = 256;
-pub const HEIGHT: usize = 240;
-
-pub struct Frame(pub [u8; WIDTH * HEIGHT]);
+pub struct Frame(pub [u8; (FRAME_WIDTH * FRAME_HEIGHT) as usize]);
 
 impl Default for Frame {
     fn default() -> Self {
-        Self([0; WIDTH * HEIGHT])
+        Self([0; (FRAME_WIDTH * FRAME_HEIGHT) as usize])
     }
 }
 
@@ -308,7 +306,7 @@ impl PpuCore {
             (0..=239, 0) => self.evaluate_sprites(bus, self.scanline),
             (0..=239, 1..=256) => {
                 let x = self.dot - 1;
-                let index = (self.scanline as usize) * WIDTH + (x as usize);
+                let index = (self.scanline * FRAME_WIDTH + x) as usize;
                 self.frame.0[index] = self.pixel_colour(bus, x);
             }
             (241, 1) => {
@@ -325,10 +323,10 @@ impl PpuCore {
         let rendering = self.mask & 0x18 != 0;
         let render_line = matches!(self.scanline, 0..=239 | 261);
         if rendering && render_line {
-            if self.dot >= 8 && self.dot <= 256 && self.dot.is_multiple_of(8) {
+            if self.dot >= 8 && self.dot <= FRAME_WIDTH && self.dot.is_multiple_of(8) {
                 self.v.incr_x();
             }
-            if self.dot == 256 {
+            if self.dot == FRAME_WIDTH {
                 self.v.incr_y();
             }
             if self.dot == 257 {
