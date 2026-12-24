@@ -259,6 +259,12 @@ impl Cpu {
             0xBB => self.las(bus, Mode::AbsoluteY),
 
             0x0B | 0x2B => self.anc(bus, Mode::Immediate),
+            0x4B => self.alr(bus, Mode::Immediate),
+            0x6B => self.arr(bus, Mode::Immediate),
+            0x8B => self.ane(bus, Mode::Immediate),
+            0xAB => self.lxa(bus, Mode::Immediate),
+
+            0xCB => self.sbx(bus, Mode::Immediate),
 
             _ => panic!("unimplemented opcode {opcode:#04X}"),
         }

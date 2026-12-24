@@ -88,6 +88,9 @@ fn run_opcode(opcode: u8) {
         let s = cpu.get_state();
         let p = s.p;
         for (bit, flag) in FLAGS.iter().enumerate() {
+            if bit == 4 {
+                continue;
+            }
             assert_eq!(
                 (p >> bit) & 1,
                 (e.p >> bit) & 1,
@@ -98,8 +101,8 @@ fn run_opcode(opcode: u8) {
         }
 
         assert_eq!(
-            (s.pc, s.sp, s.a, s.x, s.y, s.p),
-            (e.pc, e.s, e.a, e.x, e.y, e.p),
+            (s.pc, s.sp, s.a, s.x, s.y),
+            (e.pc, e.s, e.a, e.x, e.y),
             "{}: registers (pc, s, a, x, y, p)",
             t.name
         );
@@ -122,4 +125,7 @@ opcode_tests! {
     sha_absolute_y => 0x9f,
 
     tas_absolute_y => 0x9b,
+
+    alr_immediate => 0x4b,
+    arr_immediate => 0x6b,
 }

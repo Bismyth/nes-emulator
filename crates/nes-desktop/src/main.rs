@@ -10,8 +10,7 @@ use nes_core::{FRAME_HEIGHT, FRAME_WIDTH, Nes};
 use crate::{audio::AudioOutput, controller::poll_keys, palette::get_palette};
 
 fn main() -> Result<(), &'static str> {
-    let rom_data =
-        fs::read("roms/Donkey Kong (Japan).nes").map_err(|_| "failed to load nes file")?;
+    let rom_data = fs::read("roms/AccuracyCoin.nes").map_err(|_| "failed to load nes file")?;
     let mut nes = Nes::new(&rom_data)?;
     let width = usize::from(FRAME_WIDTH);
     let height = usize::from(FRAME_HEIGHT);

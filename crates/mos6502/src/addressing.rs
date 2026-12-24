@@ -51,6 +51,32 @@ fn wrapping_read_u16(bus: &mut impl Bus, ptr: u16) -> u16 {
 }
 
 impl Cpu {
+    pub(super) fn unstable_store_address(
+        &mut self,
+        bus: &mut impl Bus,
+        mode: Mode,
+    ) -> (u16, u16, bool) {
+        let (base, index) = match mode {
+            Mode::AbsoluteX | Mode::AbsoluteY => {
+                let base = self.fetch_u16(bus);
+                let index = if matches!(mode, Mode::AbsoluteX) {
+                    self.x
+                } else {
+                    self.y
+                };
+                (base, index)
+            }
+            Mode::IndirectY => {
+                let ptr = self.fetch_u8(bus);
+                (wrapping_read_u16(bus, u16::from(ptr)), self.y)
+            }
+            _ => unreachable!("invalid addressing mode for unstable store"),
+        };
+        let addr = base.wrapping_add(u16::from(index));
+        let (_, halted) = bus.read_with_halt((base & 0xFF00) | (addr & 0x00FF));
+        (base, addr, halted)
+    }
+
     pub(super) fn operand(&mut self, bus: &mut impl Bus, mode: Mode, access: Access) -> Operand {
         match mode {
             Mode::Implied => {

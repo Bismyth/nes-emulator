@@ -6,7 +6,7 @@ const NOISE_PERIOD: [u16; 16] = [
 ];
 
 pub(super) struct Noise {
-    length: LengthCounter,
+    pub length: LengthCounter,
 
     mode: bool,
     timer: u16,

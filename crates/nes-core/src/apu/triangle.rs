@@ -10,7 +10,7 @@ pub(super) struct Triangle {
     period: u16,
     timer: u16,
     step: u8,
-    length: LengthCounter,
+    pub length: LengthCounter,
     halt: bool,
     linear: u8,
     linear_reload_value: u8,

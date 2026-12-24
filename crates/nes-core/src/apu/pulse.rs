@@ -14,7 +14,7 @@ pub(super) struct Pulse {
     period: u16,
     timer: u16,
     step: usize,
-    length: LengthCounter,
+    pub length: LengthCounter,
 
     sweep_enabled: bool,
     sweep_period: u8,

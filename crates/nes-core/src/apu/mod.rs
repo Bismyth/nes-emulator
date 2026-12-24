@@ -1,3 +1,4 @@
+mod dmc;
 mod envelope;
 mod length;
 mod mixer;

@@ -1,5 +1,6 @@
 const CPU_HZ: u32 = 1_789_773; // NTSC
 
+use super::dmc::Dmc;
 use super::noise::Noise;
 use super::pulse::Pulse;
 use super::triangle::Triangle;
@@ -13,6 +14,7 @@ pub struct Apu {
     pulses: [Pulse; 2],
     triangle: Triangle,
     noise: Noise,
+    dmc: Dmc,
     frame_counter: u32,
     mix_sum: f32,
     mix_ticks: u32,
@@ -37,6 +39,7 @@ impl Default for Apu {
             pulses: [Pulse::default(), p2],
             triangle: Triangle::default(),
             noise: Noise::default(),
+            dmc: Dmc::default(),
             frame_counter: 0,
             mix_sum: 0.0,
             mix_ticks: 0,
@@ -51,13 +54,14 @@ impl Default for Apu {
 
 impl Apu {
     pub fn tick(&mut self) {
+        self.triangle.tick();
+        self.noise.tick();
+        self.dmc.tick(self.get_cycle());
         if self.odd_cycle {
             for p in &mut self.pulses {
                 p.tick();
             }
         }
-        self.triangle.tick();
-        self.noise.tick();
 
         self.odd_cycle = !self.odd_cycle;
         self.frame_counter += 1;
@@ -84,6 +88,7 @@ impl Apu {
         self.mix_sum += 0.00752 * pulse as f32;
         self.mix_sum += 0.00851 * self.triangle.output() as f32;
         self.mix_sum += 0.00494 * self.noise.output() as f32;
+        self.mix_sum += 0.00335 * self.dmc.output() as f32;
 
         self.mix_ticks += 1;
 
@@ -133,10 +138,15 @@ impl Apu {
             0x400C..=0x400F => {
                 self.noise.write(addr & 3, value);
             }
+            0x4010..=0x4013 => {
+                self.dmc.write(addr & 3, value);
+            }
             0x4015 => {
                 for (i, p) in self.pulses.iter_mut().enumerate() {
                     p.set_enabled(value & (1 << i) != 0);
                 }
+                self.dmc.irq_flag = false;
+                self.dmc.set_enabled(value & 0x10 != 0);
                 self.triangle.set_enabled(value & 0x04 != 0);
                 self.noise.set_enabled(value & 0x08 != 0);
             }
@@ -156,15 +166,35 @@ impl Apu {
         }
     }
     pub fn irq(&self) -> bool {
-        self.frame_irq
+        self.frame_irq || self.dmc.irq_flag
     }
     pub fn read_status(&mut self) -> u8 {
-        let status = (self.frame_irq as u8) << 6;
-
+        let mut status = (self.frame_irq as u8) << 6;
         self.frame_irq = false;
+
+        status |= (self.dmc.irq_flag as u8) << 7;
+
+        status |= (self.dmc.active() as u8) << 4;
+        status |= (self.noise.length.active() as u8) << 3;
+        status |= (self.triangle.length.active() as u8) << 2;
+        status |= (self.pulses[1].length.active() as u8) << 1;
+        status |= self.pulses[0].length.active() as u8;
+
         status
     }
     pub fn set_output(&mut self, enabled: bool) {
         self.should_output = enabled;
+    }
+
+    pub fn get_address(&self) -> Option<u16> {
+        self.dmc.pending_address(self.get_cycle())
+    }
+
+    pub(crate) fn get_cycle(&self) -> bool {
+        !self.odd_cycle
+    }
+
+    pub fn receive_byte(&mut self, data: u8) {
+        self.dmc.receive_byte(data);
     }
 }

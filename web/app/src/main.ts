@@ -18,14 +18,14 @@ const PALETTE = [
 ];
 
 const KEY_MAPPING: Record<string, number | undefined> = {
-  KeyZ: 0,
-  KeyX: 1,
-  ShiftRight: 2,
-  Enter: 3,
-  ArrowUp: 4,
-  ArrowDown: 5,
-  ArrowLeft: 6,
-  ArrowRight: 7,
+  KeyZ: 7,
+  KeyX: 6,
+  ShiftRight: 5,
+  Enter: 4,
+  ArrowUp: 3,
+  ArrowDown: 2,
+  ArrowLeft: 1,
+  ArrowRight: 0,
 };
 
 const keys_pressed = Array(8).fill(false);
@@ -45,7 +45,7 @@ window.addEventListener("keyup", (e) => {
 });
 
 function poll_keys(): number {
-  return keys_pressed.reduce((acc, val, index) => acc | (val << index), 0);
+  return keys_pressed.reduce((acc, val) => (acc << 1) | val, 0);
 }
 
 export function startFrameRendering(
