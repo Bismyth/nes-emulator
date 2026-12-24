@@ -1,7 +1,5 @@
 const CPU_HZ: u32 = 1_789_773; // NTSC
 
-use crate::apu::pulse;
-
 use super::noise::Noise;
 use super::pulse::Pulse;
 use super::triangle::Triangle;

@@ -1,9 +1,9 @@
 import { Emulator } from "./wasm/nes_web";
+import { startAudioSession } from "./audio-session";
 import "./style.css";
 
 const WIDTH = 256;
 const HEIGHT = 240;
-const FRAME_INTERVAL = 1000 / ((1_789_773 * 3) / (341 * 262));
 const PALETTE = [
   0x666666, 0x002a88, 0x1412a7, 0x3b00a4, 0x5c007e, 0x6e0040, 0x6c0600,
   0x561d00, 0x333500, 0x0b4800, 0x005200, 0x004f08, 0x00404d, 0x000000,
@@ -51,6 +51,8 @@ function poll_keys(): number {
 export function startFrameRendering(
   emulator: Emulator,
   audioContext: AudioContext,
+  onError: (error: unknown) => void,
+  onStatus: (message: string) => void,
 ): () => void {
   const canvas = document.querySelector<HTMLCanvasElement>("#screen");
   if (!canvas) throw new Error("Screen canvas not found");
@@ -60,65 +62,58 @@ export function startFrameRendering(
   const renderContext = context;
 
   const image = context.createImageData(WIDTH, HEIGHT);
-  let previousTime: number | undefined;
-  let elapsed = FRAME_INTERVAL;
+  let latestFrame: Uint8Array | undefined;
+  let stopped = false;
   let requestId: number;
 
-  function render(time: number) {
-    if (previousTime !== undefined) {
-      elapsed += Math.min(time - previousTime, 100);
-    }
-    previousTime = time;
-
-    let frameReady = false;
-    while (elapsed >= FRAME_INTERVAL) {
-      while (!emulator.take_frame_ready()) emulator.step();
-      elapsed -= FRAME_INTERVAL;
-      frameReady = true;
-    }
-
-    if (frameReady) {
-      emulator.set_keys(poll_keys());
-      const frame = emulator.frame();
-      if (frame.length !== WIDTH * HEIGHT) {
-        throw new Error(`Unexpected frame size: ${frame.length}`);
+  function render() {
+    try {
+      const frame = latestFrame;
+      latestFrame = undefined;
+      if (frame) {
+        if (frame.length !== WIDTH * HEIGHT) {
+          throw new Error(`Unexpected frame size: ${frame.length}`);
+        }
+        for (let i = 0; i < frame.length; i++) {
+          const color = PALETTE[frame[i]];
+          if (color === undefined)
+            throw new Error(`Invalid palette index: ${frame[i]}`);
+          const pixel = i * 4;
+          image.data[pixel] = (color >> 16) & 0xff;
+          image.data[pixel + 1] = (color >> 8) & 0xff;
+          image.data[pixel + 2] = color & 0xff;
+          image.data[pixel + 3] = 255;
+        }
+        renderContext.putImageData(image, 0, 0);
       }
-      for (let i = 0; i < frame.length; i++) {
-        const color = PALETTE[frame[i]];
-        if (color === undefined)
-          throw new Error(`Invalid palette index: ${frame[i]}`);
-        const pixel = i * 4;
-        image.data[pixel] = (color >> 16) & 0xff;
-        image.data[pixel + 1] = (color >> 8) & 0xff;
-        image.data[pixel + 2] = color & 0xff;
-        image.data[pixel + 3] = 255;
-      }
-      renderContext.putImageData(image, 0, 0);
-
-      const samples = emulator.audio_samples();
-
-      if (samples.length > 0) {
-        const buffer = audioContext.createBuffer(
-          1,
-          samples.length,
-          audioContext.sampleRate,
-        );
-        buffer.getChannelData(0).set(samples);
-
-        const source = audioContext.createBufferSource();
-        source.buffer = buffer;
-        source.connect(audioContext.destination);
-        const startTime = Math.max(nextAudioTime, audioContext.currentTime);
-        source.start(startTime);
-        nextAudioTime = startTime + buffer.duration;
-      }
+      requestId = requestAnimationFrame(render);
+    } catch (error) {
+      stop();
+      onError(error);
     }
-
-    requestId = requestAnimationFrame(render);
   }
 
+  const stopAudio = startAudioSession(
+    emulator,
+    audioContext,
+    poll_keys,
+    (frame) => {
+      latestFrame = frame;
+    },
+    (error) => {
+      stop();
+      onError(error);
+    },
+    onStatus,
+  );
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(requestId);
+    stopAudio();
+  }
   requestId = requestAnimationFrame(render);
-  return () => cancelAnimationFrame(requestId);
+  return stop;
 }
 
 const romInput = document.querySelector<HTMLInputElement>("#rom");
@@ -129,7 +124,6 @@ if (!romInput || !errorMessage)
 let currentEmulator: Emulator | undefined;
 let stopRendering: (() => void) | undefined;
 let audioContext: AudioContext | undefined;
-let nextAudioTime = 0;
 let selection = 0;
 
 romInput.addEventListener("change", async () => {
@@ -152,8 +146,17 @@ romInput.addEventListener("change", async () => {
     let stop: () => void;
     try {
       emulator.reset();
-      nextAudioTime = context.currentTime;
-      stop = startFrameRendering(emulator, context);
+      stop = startFrameRendering(
+        emulator,
+        context,
+        (error) => {
+          console.error("Emulation stopped:", error);
+          errorMessage.textContent = `Emulation stopped: ${error instanceof Error ? error.message : String(error)}`;
+        },
+        (message) => {
+          errorMessage.textContent = message;
+        },
+      );
     } catch (error) {
       emulator.free();
       throw error;
