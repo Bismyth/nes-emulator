@@ -1,0 +1,12 @@
+#screen {
+  display: block;
+  width: min(1024px, 100%);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.app {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+}

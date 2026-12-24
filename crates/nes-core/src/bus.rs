@@ -42,6 +42,7 @@ impl<'a> CpuBus<'a> {
 
 impl Bus for CpuBus<'_> {
     fn read(&mut self, addr: u16) -> u8 {
+        self.tick();
         let value = match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize],
             0x2000..=0x3FFF => {

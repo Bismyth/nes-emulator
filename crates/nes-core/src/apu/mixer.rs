@@ -1,13 +1,15 @@
 const CPU_HZ: u32 = 1_789_773; // NTSC
 
+use crate::apu::pulse;
+
 use super::noise::Noise;
 use super::pulse::Pulse;
 use super::triangle::Triangle;
 
-#[derive(Default)]
 pub struct Apu {
     pub sample_rate: u32,
     acc: u32,
+    should_output: bool,
     pub samples: Vec<f32>,
     odd_cycle: bool,
     pulses: [Pulse; 2],
@@ -23,13 +25,33 @@ pub struct Apu {
     frame_irq: bool,
 }
 
-impl Apu {
-    pub fn new() -> Self {
-        let mut apu = Self::default();
-        apu.pulses[1].is_pulse2 = true;
-        apu
-    }
+impl Default for Apu {
+    fn default() -> Self {
+        let mut p2 = Pulse::default();
+        p2.is_pulse2 = true;
 
+        Self {
+            sample_rate: 0,
+            acc: 0,
+            should_output: true,
+            samples: vec![],
+            odd_cycle: false,
+            pulses: [Pulse::default(), p2],
+            triangle: Triangle::default(),
+            noise: Noise::default(),
+            frame_counter: 0,
+            mix_sum: 0.0,
+            mix_ticks: 0,
+            previous_input: 0.0,
+            previous_output: 0.0,
+            five_step: false,
+            irq_inhibit: false,
+            frame_irq: false,
+        }
+    }
+}
+
+impl Apu {
     pub fn tick(&mut self) {
         if self.odd_cycle {
             for p in &mut self.pulses {
@@ -56,7 +78,9 @@ impl Apu {
             (29830, false) | (37282, true) => self.frame_counter = 0,
             _ => {}
         }
-
+        if !self.should_output {
+            return;
+        }
         let pulse = self.pulses[0].output() + self.pulses[1].output();
 
         self.mix_sum += 0.00752 * pulse as f32;
@@ -141,5 +165,8 @@ impl Apu {
 
         self.frame_irq = false;
         status
+    }
+    pub fn set_output(&mut self, enabled: bool) {
+        self.should_output = enabled;
     }
 }

@@ -24,7 +24,7 @@ impl Nes {
             cpu: Cpu::default(),
             ppu: Ppu::default(),
             controller: Controller::default(),
-            apu: Apu::new(),
+            apu: Apu::default(),
             open_bus: 0,
         })
     }
@@ -82,5 +82,9 @@ impl Nes {
 
     pub fn drain_samples(&mut self) -> std::vec::Drain<'_, f32> {
         self.apu.samples.drain(..)
+    }
+
+    pub fn audio_output_enabled(&mut self, enabled: bool) {
+        self.apu.set_output(enabled);
     }
 }
