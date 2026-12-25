@@ -9,8 +9,18 @@ use nes_core::{FRAME_HEIGHT, FRAME_WIDTH, Nes};
 
 use crate::{audio::AudioOutput, controller::poll_keys, palette::get_palette};
 
+use std::env;
+
 fn main() -> Result<(), &'static str> {
-    let rom_data = fs::read("roms/AccuracyCoin.nes").map_err(|_| "failed to load nes file")?;
+    let args: Vec<String> = env::args().collect();
+
+    let rom_path = if args.len() > 1 {
+        &args[1]
+    } else {
+        "roms/nestest.nes"
+    };
+
+    let rom_data = fs::read(rom_path).map_err(|_| "failed to load nes file")?;
     let mut nes = Nes::new(&rom_data)?;
     let width = usize::from(FRAME_WIDTH);
     let height = usize::from(FRAME_HEIGHT);

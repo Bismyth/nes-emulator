@@ -1,10 +1,12 @@
 mod m0;
+mod m1;
 
 use crate::cartridge::{
     CartridgeData,
     header::{INESHeader, Mirroring},
 };
 use m0::Mapper0;
+use m1::Mapper1;
 
 pub trait Mapper: Send {
     fn cpu_read(&mut self, addr: u16) -> Option<u8>;
@@ -25,6 +27,7 @@ fn mirror(addr: u16, header: &INESHeader) -> usize {
 pub fn get_mapper(data: CartridgeData) -> Result<Box<dyn Mapper>, &'static str> {
     match data.header.mapper {
         0 => Ok(Box::new(Mapper0::new(data)?)),
+        1 => Ok(Box::new(Mapper1::new(data)?)),
         _ => Err("unsupported mapper"),
     }
 }
