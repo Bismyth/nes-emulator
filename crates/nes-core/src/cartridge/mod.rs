@@ -32,4 +32,12 @@ impl Cartridge {
     pub fn ppu_write(&mut self, addr: u16, value: u8, vram: &mut [u8; 0x800]) {
         self.mapper.ppu_write(addr, value, vram);
     }
+
+    pub fn clock_scanline(&mut self) {
+        self.mapper.clock_scanline();
+    }
+
+    pub fn irq_pending(&self) -> bool {
+        self.mapper.irq_pending()
+    }
 }

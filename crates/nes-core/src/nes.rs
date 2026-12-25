@@ -34,7 +34,7 @@ impl Nes {
     }
 
     pub fn step(&mut self) {
-        let irq = self.apu.irq();
+        let irq = self.apu.irq() | self.cartridge.irq_pending();
         let nmi = self.ppu.take_nmi();
         let mut bus = CpuBus::new(
             &mut self.ram,

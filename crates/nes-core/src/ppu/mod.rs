@@ -308,6 +308,7 @@ impl PpuCore {
                 let x = self.dot - 1;
                 let index = (self.scanline * FRAME_WIDTH + x) as usize;
                 self.frame.0[index] = self.pixel_colour(bus, x);
+                bus.cartridge.clock_scanline();
             }
             (241, 1) => {
                 self.status.set(Status::VBLANK, true);
