@@ -1,5 +1,7 @@
 mod m0;
 mod m1;
+mod m2;
+mod m3;
 
 use crate::cartridge::{
     CartridgeData,
@@ -7,6 +9,8 @@ use crate::cartridge::{
 };
 use m0::Mapper0;
 use m1::Mapper1;
+use m2::Mapper2;
+use m3::Mapper3;
 
 pub trait Mapper: Send {
     fn cpu_read(&mut self, addr: u16) -> Option<u8>;
@@ -28,6 +32,8 @@ pub fn get_mapper(data: CartridgeData) -> Result<Box<dyn Mapper>, &'static str> 
     match data.header.mapper {
         0 => Ok(Box::new(Mapper0::new(data)?)),
         1 => Ok(Box::new(Mapper1::new(data)?)),
+        2 => Ok(Box::new(Mapper2::new(data)?)),
+        3 => Ok(Box::new(Mapper3::new(data)?)),
         _ => Err("unsupported mapper"),
     }
 }
