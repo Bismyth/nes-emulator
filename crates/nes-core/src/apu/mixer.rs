@@ -23,6 +23,7 @@ pub struct Apu {
     five_step: bool,
     irq_inhibit: bool,
     frame_irq: bool,
+    frame_reset_delay: u8,
 }
 
 impl Default for Apu {
@@ -48,6 +49,7 @@ impl Default for Apu {
             five_step: false,
             irq_inhibit: false,
             frame_irq: false,
+            frame_reset_delay: 0,
         }
     }
 }
@@ -66,6 +68,17 @@ impl Apu {
         self.odd_cycle = !self.odd_cycle;
         self.frame_counter += 1;
 
+        if self.frame_reset_delay > 0 {
+            self.frame_reset_delay -= 1;
+            if self.frame_reset_delay == 0 {
+                self.frame_counter = 0;
+                if self.five_step {
+                    self.quarter_frame();
+                    self.half_frame();
+                }
+            }
+        }
+
         match (self.frame_counter, self.five_step) {
             (7457 | 22371, _) => self.quarter_frame(),
             (14913, _) | (37281, true) => {
@@ -77,7 +90,12 @@ impl Apu {
                 self.half_frame();
                 self.frame_irq |= !self.irq_inhibit;
             }
-            (29830, false) | (37282, true) => self.frame_counter = 0,
+            (29828, false) => self.frame_irq |= !self.irq_inhibit,
+            (29830, false) => {
+                self.frame_irq |= !self.irq_inhibit;
+                self.frame_counter = 0;
+            }
+            (37282, true) => self.frame_counter = 0,
             _ => {}
         }
         if !self.should_output {
@@ -156,7 +174,7 @@ impl Apu {
                 if self.irq_inhibit {
                     self.frame_irq = false;
                 }
-                self.frame_counter = 0;
+                self.frame_reset_delay = if self.get_cycle() { 4 } else { 3 };
                 if self.five_step {
                     self.quarter_frame();
                     self.half_frame();

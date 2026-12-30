@@ -32,28 +32,37 @@ impl<'a> CpuBus<'a> {
         }
     }
 
-    fn tick(&mut self) {
+    fn start_cycle(&mut self) {
         self.apu.tick();
-        for _ in 0..3 {
+        for _ in 0..2 {
             self.ppu.tick(self.cartridge);
         }
     }
 
+    fn end_cycle(&mut self) {
+        self.ppu.tick(self.cartridge);
+    }
+
     fn read_cycle(&mut self, addr: u16) -> u8 {
-        self.tick();
+        self.start_cycle();
         let value = match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize],
             0x2000..=0x3FFF => {
                 let target = addr & 0x0007;
                 self.ppu.read(self.cartridge, target)
             }
-            0x4015 => return (self.apu.read_status() & 0xDF) | (*self.open_bus & 0x20),
+            0x4015 => {
+                let status = (self.apu.read_status() & 0xDF) | (*self.open_bus & 0x20);
+                self.end_cycle();
+                return status;
+            }
             0x4016 => (*self.open_bus & 0xE0) | self.controller.read(),
             0x4017 => *self.open_bus & 0xE0,
             0x5000..=0xFFFF => self.cartridge.cpu_read(addr).unwrap_or(*self.open_bus),
             _ => *self.open_bus,
         };
         *self.open_bus = value;
+        self.end_cycle();
         value
     }
 
@@ -83,7 +92,7 @@ impl Bus for CpuBus<'_> {
     }
 
     fn write(&mut self, addr: u16, value: u8) {
-        self.tick();
+        self.start_cycle();
         *self.open_bus = value;
 
         match addr {
@@ -95,11 +104,20 @@ impl Bus for CpuBus<'_> {
             0x4000..=0x4013 | 0x4015 | 0x4017 => self.apu.write(addr, value),
             0x4014 => {
                 let page = (value as u16) << 8;
-                self.tick();
+                self.end_cycle();
+                self.start_cycle();
+                self.end_cycle();
+
+                if !self.apu.get_cycle() {
+                    self.start_cycle();
+                    self.end_cycle();
+                }
+
                 for i in 0..=255 {
                     let byte = self.read(page | i);
                     self.write(0x2004, byte);
                 }
+                return;
             }
 
             0x4016 => self.controller.write(value),
@@ -108,5 +126,18 @@ impl Bus for CpuBus<'_> {
             }
             _ => {}
         }
+        self.end_cycle();
+    }
+
+    fn nmi_sample(&self) -> bool {
+        self.ppu.nmi_pending()
+    }
+
+    fn acknowledge_nmi(&mut self) {
+        self.ppu.take_nmi();
+    }
+
+    fn irq_sample(&self) -> bool {
+        self.apu.irq() || self.cartridge.irq_pending()
     }
 }

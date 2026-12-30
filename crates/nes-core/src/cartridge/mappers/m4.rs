@@ -32,12 +32,11 @@ impl Mapper for Mapper4 {
             return;
         }
 
-        // Registers are picked by address range and even/odd
         match (addr & 0xE000, addr & 1) {
             (0x8000, 0) => self.bank_select = value,
             (0x8000, _) => self.banks[(self.bank_select & 0x07) as usize] = value,
             (0xA000, 0) => self.horizontal = value & 1 != 0,
-            (0xA000, _) => {} // PRG RAM protect, not emulated
+            (0xA000, _) => {}
             (0xC000, 0) => self.irq_latch = value,
             (0xC000, _) => {
                 self.irq_counter = 0;

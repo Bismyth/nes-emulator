@@ -2,6 +2,7 @@ use std::{fs, time::Duration};
 
 mod audio;
 mod controller;
+mod fm2;
 mod palette;
 
 use minifb::{Scale, Window, WindowOptions};
@@ -12,15 +13,35 @@ use crate::{audio::AudioOutput, controller::poll_keys, palette::get_palette};
 use std::env;
 
 fn main() -> Result<(), &'static str> {
-    let args: Vec<String> = env::args().collect();
+    let mut rom_path = String::from("roms/nestest.nes");
+    let mut fm2_path = None;
 
-    let rom_path = if args.len() > 1 {
-        &args[1]
-    } else {
-        "roms/nestest.nes"
-    };
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--fm2" => fm2_path = Some(args.next().ok_or("--fm2 needs a file path")?),
+            _ => rom_path = arg,
+        }
+    }
+
+    if let Some(path) = &fm2_path
+        && fm2::is_pal(path)?
+    {
+        return Err("PAL fm2 movies aren't supported");
+    }
+
+    let mut movie = match &fm2_path {
+        Some(path) => fm2::load(path)?,
+        None => Vec::new(),
+    }
+    .into_iter();
 
     let rom_data = fs::read(rom_path).map_err(|_| "failed to load nes file")?;
+
+    if let Some(path) = &fm2_path {
+        fm2::verify_checksum(path, &rom_data)?;
+    }
+
     let mut nes = Nes::new(&rom_data)?;
     let width = usize::from(FRAME_WIDTH);
     let height = usize::from(FRAME_HEIGHT);
@@ -47,13 +68,23 @@ fn main() -> Result<(), &'static str> {
     window.set_target_fps(0); // turn off minifb's own limiter
     let target = audio.target_buffer_len();
 
+    movie.next();
+
     while window.is_open() {
         if audio.queued_samples() >= target {
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
 
-        nes.set_keys(poll_keys(&window));
+        match movie.next() {
+            Some(frame) => {
+                if frame.reset {
+                    nes.reset();
+                }
+                nes.set_keys(frame.keys);
+            }
+            None => nes.set_keys(poll_keys(&window)),
+        }
         while !nes.take_frame_ready() {
             nes.step();
         }

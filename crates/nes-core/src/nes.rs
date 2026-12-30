@@ -34,8 +34,6 @@ impl Nes {
     }
 
     pub fn step(&mut self) {
-        let irq = self.apu.irq() | self.cartridge.irq_pending();
-        let nmi = self.ppu.take_nmi();
         let mut bus = CpuBus::new(
             &mut self.ram,
             &mut self.cartridge,
@@ -44,11 +42,7 @@ impl Nes {
             &mut self.apu,
             &mut self.open_bus,
         );
-        if nmi {
-            self.cpu.nmi(&mut bus);
-        } else if !(irq && self.cpu.irq(&mut bus)) {
-            self.cpu.step(&mut bus);
-        }
+        self.cpu.step(&mut bus);
     }
 
     pub fn reset(&mut self) {

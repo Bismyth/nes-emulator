@@ -18,7 +18,7 @@ impl Cpu {
     }
 
     fn implied(&mut self, bus: &mut impl Bus, f: impl FnOnce(&mut Self)) {
-        bus.read(self.pc);
+        self.read(bus, self.pc);
         f(self);
     }
 
@@ -44,7 +44,7 @@ impl Cpu {
         let operand = self.operand(bus, mode, Access::ReadModifyWrite);
         let value = self.load(bus, operand);
         if let Operand::Accumulator = operand {
-            bus.read(self.pc);
+            self.read(bus, self.pc);
         } else {
             self.store(bus, operand, value);
         }

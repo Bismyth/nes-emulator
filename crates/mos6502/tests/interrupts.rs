@@ -49,6 +49,15 @@ impl Bus for TestBus {
         self.cycle(addr, true);
         self.memory[addr as usize] = value;
     }
+    fn nmi_sample(&self) -> bool {
+        self.nmi_pending
+    }
+    fn acknowledge_nmi(&mut self) {
+        self.nmi_pending = false;
+    }
+    fn irq_sample(&self) -> bool {
+        self.irq_level
+    }
 }
 
 fn cpu(status: u8) -> Cpu {
@@ -64,16 +73,6 @@ fn cpu(status: u8) -> Cpu {
     cpu
 }
 
-// Mirrors the current NES instruction-boundary interrupt dispatch until the CPU
-// can sample the test bus's interrupt lines during individual cycles.
-fn step_with_interrupts(cpu: &mut Cpu, bus: &mut TestBus) {
-    if std::mem::take(&mut bus.nmi_pending) {
-        cpu.nmi(bus);
-    } else if !(bus.irq_level && cpu.irq(bus)) {
-        cpu.step(bus);
-    }
-}
-
 #[test]
 fn cli_delays_an_already_asserted_irq_until_after_the_next_instruction() {
     let mut bus = TestBus::new();
@@ -81,11 +80,11 @@ fn cli_delays_an_already_asserted_irq_until_after_the_next_instruction() {
     bus.irq_level = true;
     let mut cpu = cpu(0x24);
 
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8001);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8002);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x5678);
     assert_eq!((bus.memory[0x01fd], bus.memory[0x01fc]), (0x80, 0x02));
 }
@@ -97,9 +96,9 @@ fn sei_does_not_cancel_an_irq_polled_before_the_i_flag_changes() {
     bus.irq_changes.push((1, true));
     let mut cpu = cpu(0x20);
 
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8001);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x5678);
     assert_ne!(bus.memory[0x01fb] & 0x04, 0);
     assert_eq!((bus.memory[0x01fd], bus.memory[0x01fc]), (0x80, 0x01));
@@ -113,11 +112,11 @@ fn plp_delays_an_irq_when_it_clears_the_i_flag() {
     bus.irq_level = true;
     let mut cpu = cpu(0x24);
 
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8001);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8002);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x5678);
 }
 
@@ -139,9 +138,9 @@ fn rti_immediately_reenters_an_unacknowledged_irq() {
         p: 0x24,
     });
 
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x9000);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x5678);
     assert_eq!((bus.memory[0x01fd], bus.memory[0x01fc]), (0x90, 0x00));
     assert_eq!(bus.memory[0x01fb] & 0x14, 0);
@@ -154,9 +153,9 @@ fn taken_branch_retains_irq_seen_at_its_first_poll() {
     bus.irq_changes.extend([(1, true), (2, false)]);
     let mut cpu = cpu(0x20);
 
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8002);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x5678);
 }
 
@@ -167,9 +166,9 @@ fn taken_branch_does_not_poll_before_its_third_cycle() {
     bus.irq_changes.extend([(2, true), (3, false)]);
     let mut cpu = cpu(0x20);
 
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8002);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8003);
 }
 
@@ -182,9 +181,9 @@ fn page_crossing_branch_polls_before_its_fourth_cycle() {
     let mut cpu = cpu(0x20);
     cpu.set_pc(0x80fd);
 
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x8100);
-    step_with_interrupts(&mut cpu, &mut bus);
+    cpu.step(&mut bus);
     assert_eq!(cpu.get_state().pc, 0x5678);
 }
 
@@ -287,9 +286,9 @@ fn nmi_after_vector_selection_remains_pending_until_after_handler_instruction() 
             }
             assert_eq!(cpu.get_state().pc, 0x5678, "BRK={brk}, cycle={cycle}");
             assert!(bus.nmi_pending, "BRK={brk}, cycle={cycle}");
-            step_with_interrupts(&mut cpu, &mut bus);
+            cpu.step(&mut bus);
             assert_eq!(cpu.get_state().pc, 0x5679, "BRK={brk}, cycle={cycle}");
-            step_with_interrupts(&mut cpu, &mut bus);
+            cpu.step(&mut bus);
             assert_eq!(cpu.get_state().pc, 0x1234, "BRK={brk}, cycle={cycle}");
         }
     }

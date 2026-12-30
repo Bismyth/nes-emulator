@@ -4,7 +4,7 @@ use super::{Bus, Cpu};
 
 impl Cpu {
     pub(crate) fn fetch_u8(&mut self, bus: &mut impl Bus) -> u8 {
-        let value = bus.read(self.pc);
+        let value = self.read(bus, self.pc);
         self.pc = self.pc.wrapping_add(1);
         value
     }
@@ -20,13 +20,13 @@ impl Cpu {
     }
 
     pub(crate) fn push_u8(&mut self, bus: &mut impl Bus, value: u8) {
-        bus.write(self.stack_pointer(), value);
+        self.write(bus, self.stack_pointer(), value);
         self.sp = self.sp.wrapping_sub(1);
     }
 
     pub(crate) fn pop_u8(&mut self, bus: &mut impl Bus) -> u8 {
         self.sp = self.sp.wrapping_add(1);
-        bus.read(self.stack_pointer())
+        self.read(bus, self.stack_pointer())
     }
 
     pub(crate) fn push_u16(&mut self, bus: &mut impl Bus, value: u16) {

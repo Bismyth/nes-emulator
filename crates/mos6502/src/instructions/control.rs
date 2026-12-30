@@ -5,17 +5,21 @@ use crate::{Bus, Cpu};
 impl Cpu {
     fn branch(&mut self, bus: &mut impl Bus, taken: bool) {
         let offset = self.fetch_u8(bus) as i8;
+        let first_poll = self.poll_prev;
         if !taken {
             return;
         }
 
-        bus.read(self.pc);
+        self.read(bus, self.pc);
 
         let target = self.pc.wrapping_add(offset as u16);
 
         let dummy_branch_address = (self.pc & 0xFF00) | (target & 0x00FF);
         if dummy_branch_address != target {
-            bus.read(dummy_branch_address);
+            self.read(bus, dummy_branch_address);
+            self.poll_prev |= first_poll;
+        } else {
+            self.poll_prev = first_poll;
         }
         self.pc = target;
     }
@@ -69,15 +73,15 @@ impl Cpu {
 
     pub(crate) fn jsr(&mut self, bus: &mut impl Bus) {
         let lo = self.fetch_u8(bus);
-        bus.read(self.stack_pointer());
+        self.read(bus, self.stack_pointer());
         self.push_u16(bus, self.pc);
         let hi = self.fetch_u8(bus);
         self.pc = u16::from_le_bytes([lo, hi])
     }
 
     pub(crate) fn rti(&mut self, bus: &mut impl Bus) {
-        bus.read(self.pc);
-        bus.read(self.stack_pointer());
+        self.read(bus, self.pc);
+        self.read(bus, self.stack_pointer());
 
         let p = self.pop_u8(bus);
         self.set_status(p);
@@ -85,10 +89,10 @@ impl Cpu {
     }
 
     pub(crate) fn rts(&mut self, bus: &mut impl Bus) {
-        bus.read(self.pc);
-        bus.read(self.stack_pointer());
+        self.read(bus, self.pc);
+        self.read(bus, self.stack_pointer());
         self.pc = self.pop_u16(bus);
-        bus.read(self.pc);
+        self.read(bus, self.pc);
         self.pc = self.pc.wrapping_add(1);
     }
 

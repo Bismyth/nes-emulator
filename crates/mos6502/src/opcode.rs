@@ -1,8 +1,15 @@
 use super::{Bus, Cpu};
-use crate::addressing::Mode;
+use crate::{addressing::Mode, cpu::IRQ_VECTOR};
 
 impl Cpu {
     pub fn step(&mut self, bus: &mut impl Bus) {
+        if std::mem::take(&mut self.interrupt_pending) {
+            bus.read(self.pc);
+            bus.read(self.pc);
+            self.interrupt(bus, IRQ_VECTOR, false); // becomes NMI below if needed
+            return;
+        }
+
         let opcode = self.fetch_u8(bus);
         match opcode {
             0x69 => self.adc(bus, Mode::Immediate),
@@ -268,5 +275,7 @@ impl Cpu {
 
             _ => panic!("unimplemented opcode {opcode:#04X}"),
         }
+
+        self.interrupt_pending = self.poll_prev;
     }
 }

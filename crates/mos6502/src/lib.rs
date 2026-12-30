@@ -15,4 +15,12 @@ pub trait Bus {
     fn read_with_halt(&mut self, addr: u16) -> (u8, bool) {
         (self.read(addr), false)
     }
+
+    fn irq_sample(&self) -> bool {
+        false
+    }
+    fn nmi_sample(&self) -> bool {
+        false
+    }
+    fn acknowledge_nmi(&mut self) {}
 }
