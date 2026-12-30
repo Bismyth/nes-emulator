@@ -17,17 +17,22 @@ fn main() -> Result<(), &'static str> {
     let mut fm2_path = None;
 
     let mut args = env::args().skip(1);
+
+    let mut show_controller = false;
+
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--fm2" => fm2_path = Some(args.next().ok_or("--fm2 needs a file path")?),
+            "--show-controller" => show_controller = true,
             _ => rom_path = arg,
         }
     }
 
-    if let Some(path) = &fm2_path
-        && fm2::is_pal(path)?
-    {
-        return Err("PAL fm2 movies aren't supported");
+    if let Some(path) = &fm2_path {
+        show_controller = true;
+        if fm2::is_pal(path)? {
+            return Err("PAL fm2 movies aren't supported");
+        }
     }
 
     let mut movie = match &fm2_path {
@@ -45,13 +50,18 @@ fn main() -> Result<(), &'static str> {
     let mut nes = Nes::new(&rom_data)?;
     let width = usize::from(FRAME_WIDTH);
     let height = usize::from(FRAME_HEIGHT);
+    let view_height = if show_controller {
+        height + controller::PANEL_HEIGHT
+    } else {
+        height
+    };
 
     nes.reset();
 
     let mut window = Window::new(
         "NES",
         width,
-        height,
+        view_height,
         WindowOptions {
             scale: Scale::X4,
             ..Default::default()
@@ -61,7 +71,7 @@ fn main() -> Result<(), &'static str> {
 
     let audio = AudioOutput::initialize(&mut nes)?;
 
-    let mut buffer = vec![0u32; width * height];
+    let mut buffer = vec![0u32; width * view_height];
 
     let master_palette = get_palette("roms/palette.pal")?;
 
@@ -76,15 +86,17 @@ fn main() -> Result<(), &'static str> {
             continue;
         }
 
-        match movie.next() {
+        let keys = match movie.next() {
             Some(frame) => {
                 if frame.reset {
                     nes.reset();
                 }
-                nes.set_keys(frame.keys);
+                frame.keys
             }
-            None => nes.set_keys(poll_keys(&window)),
-        }
+            None => poll_keys(&window),
+        };
+
+        nes.set_keys(keys);
         while !nes.take_frame_ready() {
             nes.step();
         }
@@ -94,8 +106,12 @@ fn main() -> Result<(), &'static str> {
         for (out, &colour) in buffer.iter_mut().zip(nes.frame()) {
             *out = master_palette[colour as usize];
         }
+        if show_controller {
+            controller::draw(&mut buffer, width, height, keys);
+        }
+
         window
-            .update_with_buffer(&buffer, width, height)
+            .update_with_buffer(&buffer, width, view_height)
             .map_err(|_| "failed to draw")?;
     }
 
