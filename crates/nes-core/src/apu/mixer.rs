@@ -23,6 +23,7 @@ pub struct Apu {
     five_step: bool,
     irq_inhibit: bool,
     frame_irq: bool,
+    frame_irq_clear_pending: bool,
     frame_reset_delay: u8,
 }
 
@@ -49,6 +50,7 @@ impl Default for Apu {
             five_step: false,
             irq_inhibit: false,
             frame_irq: false,
+            frame_irq_clear_pending: false,
             frame_reset_delay: 0,
         }
     }
@@ -56,6 +58,12 @@ impl Default for Apu {
 
 impl Apu {
     pub fn tick(&mut self) {
+        // A $4015 read clears the frame IRQ at the next get cycle.
+        if self.get_cycle() && self.frame_irq_clear_pending {
+            self.frame_irq = false;
+            self.frame_irq_clear_pending = false;
+        }
+
         self.triangle.tick();
         self.noise.tick();
         self.dmc.tick(self.get_cycle());
@@ -188,7 +196,7 @@ impl Apu {
     }
     pub fn read_status(&mut self) -> u8 {
         let mut status = (self.frame_irq as u8) << 6;
-        self.frame_irq = false;
+        self.frame_irq_clear_pending = true;
 
         status |= (self.dmc.irq_flag as u8) << 7;
 
@@ -206,6 +214,14 @@ impl Apu {
 
     pub fn get_address(&self) -> Option<u16> {
         self.dmc.pending_address(self.get_cycle())
+    }
+
+    pub(crate) fn aborted_dma(&self) -> bool {
+        self.dmc.aborted_dma()
+    }
+
+    pub(crate) fn clear_aborted_dma(&mut self) {
+        self.dmc.clear_aborted_dma();
     }
 
     pub(crate) fn get_cycle(&self) -> bool {

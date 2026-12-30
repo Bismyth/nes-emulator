@@ -14,6 +14,7 @@ pub struct Nes {
     apu: Apu,
     controller: Controller,
     open_bus: u8,
+    oam_dma_page: Option<u8>,
 }
 
 impl Nes {
@@ -26,6 +27,7 @@ impl Nes {
             controller: Controller::default(),
             apu: Apu::default(),
             open_bus: 0,
+            oam_dma_page: None,
         })
     }
 
@@ -41,6 +43,7 @@ impl Nes {
             &mut self.controller,
             &mut self.apu,
             &mut self.open_bus,
+            &mut self.oam_dma_page,
         );
         self.cpu.step(&mut bus);
     }
@@ -53,6 +56,7 @@ impl Nes {
             &mut self.controller,
             &mut self.apu,
             &mut self.open_bus,
+            &mut self.oam_dma_page,
         );
 
         self.cpu.reset(&mut bus);

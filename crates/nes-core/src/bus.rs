@@ -11,6 +11,12 @@ pub(crate) struct CpuBus<'a> {
     controller: &'a mut Controller,
     apu: &'a mut Apu,
     open_bus: &'a mut u8,
+    oam_dma_page: &'a mut Option<u8>,
+}
+
+enum DmcDma {
+    Dummy(u16),
+    Get(u16),
 }
 
 impl<'a> CpuBus<'a> {
@@ -21,6 +27,7 @@ impl<'a> CpuBus<'a> {
         controller: &'a mut Controller,
         apu: &'a mut Apu,
         open_bus: &'a mut u8,
+        oam_dma_page: &'a mut Option<u8>,
     ) -> Self {
         Self {
             ram,
@@ -29,6 +36,7 @@ impl<'a> CpuBus<'a> {
             controller,
             apu,
             open_bus,
+            oam_dma_page,
         }
     }
 
@@ -45,6 +53,12 @@ impl<'a> CpuBus<'a> {
 
     fn read_cycle(&mut self, addr: u16) -> u8 {
         self.start_cycle();
+        let value = self.read_data(addr);
+        self.end_cycle();
+        value
+    }
+
+    fn read_data(&mut self, addr: u16) -> u8 {
         let value = match addr {
             0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize],
             0x2000..=0x3FFF => {
@@ -52,9 +66,7 @@ impl<'a> CpuBus<'a> {
                 self.ppu.read(self.cartridge, target)
             }
             0x4015 => {
-                let status = (self.apu.read_status() & 0xDF) | (*self.open_bus & 0x20);
-                self.end_cycle();
-                return status;
+                return (self.apu.read_status() & 0xDF) | (*self.open_bus & 0x20);
             }
             0x4016 => (*self.open_bus & 0xE0) | self.controller.read(),
             0x4017 => *self.open_bus & 0xE0,
@@ -62,23 +74,103 @@ impl<'a> CpuBus<'a> {
             _ => *self.open_bus,
         };
         *self.open_bus = value;
-        self.end_cycle();
         value
     }
 
     fn read_cpu(&mut self, addr: u16) -> (u8, bool) {
         let mut halted = false;
-        if let Some(dma_addr) = self.apu.get_address() {
-            halted = true;
-            self.read_cycle(addr);
-            self.read_cycle(addr);
-            if !self.apu.get_cycle() {
-                self.read_cycle(addr);
+        let mut oam = self.oam_dma_page.take().map(|page| (page, 0u16, None));
+        let mut oam_halt = oam.is_some();
+        let mut dmc = None;
+
+        loop {
+            if self.apu.aborted_dma() {
+                self.apu.clear_aborted_dma();
+                halted = true;
+                if oam.is_none() {
+                    self.read_cycle(addr);
+                    continue;
+                }
             }
-            let value = self.read_cycle(dma_addr);
-            self.apu.receive_byte(value);
+            let request = if dmc.is_none() {
+                self.apu.get_address()
+            } else {
+                None
+            };
+            let dmc_halt = request.is_some();
+            if let Some(address) = request {
+                dmc = Some(DmcDma::Dummy(address));
+            }
+            if oam.is_none() && dmc.is_none() {
+                break;
+            }
+            halted = true;
+            let get = self.apu.get_cycle();
+
+            if oam_halt || (dmc_halt && oam.is_none()) {
+                self.read_cycle(addr);
+                oam_halt = false;
+                continue;
+            }
+
+            if let Some(DmcDma::Get(dma_addr)) = dmc
+                && get
+            {
+                self.start_cycle();
+                let value = self.read_data(dma_addr);
+                if (0x4000..=0x401f).contains(&addr) {
+                    self.read_data(0x4000 | (dma_addr & 0x1f));
+                }
+                self.end_cycle();
+                self.apu.receive_byte(value);
+                dmc = None;
+                continue;
+            }
+
+            if !dmc_halt && let Some(DmcDma::Dummy(dma_addr)) = dmc {
+                dmc = Some(DmcDma::Get(dma_addr));
+            }
+
+            match oam.as_mut() {
+                Some((page, index, byte)) if get && byte.is_none() => {
+                    *byte = Some(self.read_cycle((u16::from(*page) << 8) | *index));
+                }
+                Some((_, index, byte)) if !get && byte.is_some() => {
+                    let value = byte.take().expect("OAM byte was checked");
+                    self.write_cycle(0x2004, value);
+                    *index += 1;
+                    if *index == 256 {
+                        oam = None;
+                    }
+                }
+                _ => {
+                    self.read_cycle(addr);
+                }
+            }
         }
         (self.read_cycle(addr), halted)
+    }
+
+    fn write_cycle(&mut self, addr: u16, value: u8) {
+        self.start_cycle();
+        *self.open_bus = value;
+
+        match addr {
+            0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize] = value,
+            0x2000..=0x3FFF => {
+                let target = addr & 0x0007;
+                self.ppu.write(self.cartridge, target, value);
+            }
+            0x4000..=0x4013 | 0x4015 | 0x4017 => self.apu.write(addr, value),
+            0x4014 => *self.oam_dma_page = Some(value),
+
+            0x4016 => self.controller.write(value),
+            0x5000..=0xFFFF => {
+                self.cartridge.cpu_write(addr, value);
+            }
+            _ => {}
+        }
+        self.end_cycle();
     }
 }
 
@@ -92,41 +184,8 @@ impl Bus for CpuBus<'_> {
     }
 
     fn write(&mut self, addr: u16, value: u8) {
-        self.start_cycle();
-        *self.open_bus = value;
-
-        match addr {
-            0x0000..=0x1FFF => self.ram[(addr & 0x07FF) as usize] = value,
-            0x2000..=0x3FFF => {
-                let target = addr & 0x0007;
-                self.ppu.write(self.cartridge, target, value);
-            }
-            0x4000..=0x4013 | 0x4015 | 0x4017 => self.apu.write(addr, value),
-            0x4014 => {
-                let page = (value as u16) << 8;
-                self.end_cycle();
-                self.start_cycle();
-                self.end_cycle();
-
-                if !self.apu.get_cycle() {
-                    self.start_cycle();
-                    self.end_cycle();
-                }
-
-                for i in 0..=255 {
-                    let byte = self.read(page | i);
-                    self.write(0x2004, byte);
-                }
-                return;
-            }
-
-            0x4016 => self.controller.write(value),
-            0x5000..=0xFFFF => {
-                self.cartridge.cpu_write(addr, value);
-            }
-            _ => {}
-        }
-        self.end_cycle();
+        self.apu.clear_aborted_dma();
+        self.write_cycle(addr, value);
     }
 
     fn nmi_sample(&self) -> bool {

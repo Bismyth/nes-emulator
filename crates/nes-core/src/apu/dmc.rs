@@ -6,6 +6,7 @@ const RATE_TABLE: [u16; 16] = [
 enum DmaRequest {
     Load(u8),
     Reload,
+    Aborted,
 }
 
 pub(crate) struct Dmc {
@@ -20,6 +21,7 @@ pub(crate) struct Dmc {
     bytes_remaining: u16,
     sample_buffer: Option<u8>,
     dma_request: Option<DmaRequest>,
+    stopped_cycles: Option<u8>,
 
     output_level: u8,
     timer: u16,
@@ -42,6 +44,7 @@ impl Default for Dmc {
             bytes_remaining: 0,
             sample_buffer: None,
             dma_request: None,
+            stopped_cycles: None,
             timer: 0,
             shift: 0,
             output_level: 0,
@@ -54,6 +57,10 @@ impl Default for Dmc {
 
 impl Dmc {
     pub(super) fn tick(&mut self, get_cycle: bool) {
+        if let Some(age) = &mut self.stopped_cycles {
+            *age = age.saturating_add(1);
+        }
+
         if let Some(DmaRequest::Load(delay)) = &mut self.dma_request {
             if *delay == 0 && get_cycle {
                 self.dma_request = Some(DmaRequest::Reload);
@@ -90,6 +97,9 @@ impl Dmc {
                 self.sample_buffer = None;
                 if self.bytes_remaining > 0 {
                     self.dma_request = Some(DmaRequest::Reload);
+                } else if matches!(self.stopped_cycles, Some(1 | 2)) {
+                    // A stop immediately before a reload leaves a one-cycle halt.
+                    self.dma_request = Some(DmaRequest::Aborted);
                 }
 
                 self.silence_flag = false;
@@ -132,8 +142,13 @@ impl Dmc {
             }
         }
         if !enabled {
+            if self.bytes_remaining > 0 {
+                self.stopped_cycles = Some(0);
+            }
             self.bytes_remaining = 0;
-            self.dma_request = None;
+            if matches!(self.dma_request, Some(DmaRequest::Load(_))) {
+                self.dma_request = None;
+            }
         }
     }
 
@@ -145,18 +160,32 @@ impl Dmc {
         let ready = match self.dma_request {
             Some(DmaRequest::Load(0)) => get_cycle,
             Some(DmaRequest::Reload) => true,
+            Some(DmaRequest::Aborted) => false,
             _ => false,
         };
-        if ready && self.sample_buffer.is_none() && self.bytes_remaining > 0 {
+        if ready && self.sample_buffer.is_none() {
             Some(self.current_address)
         } else {
             None
         }
     }
 
+    pub(super) fn aborted_dma(&self) -> bool {
+        matches!(self.dma_request, Some(DmaRequest::Aborted))
+    }
+
+    pub(super) fn clear_aborted_dma(&mut self) {
+        if self.aborted_dma() {
+            self.dma_request = None;
+        }
+    }
+
     pub(super) fn receive_byte(&mut self, value: u8) {
         self.dma_request = None;
         self.sample_buffer = Some(value);
+        if self.bytes_remaining == 0 {
+            return;
+        }
         self.current_address = self.current_address.wrapping_add(1) | 0x8000;
         self.bytes_remaining -= 1;
         if self.bytes_remaining == 0 {
@@ -164,6 +193,7 @@ impl Dmc {
                 self.current_address = self.sample_start;
                 self.bytes_remaining = self.sample_length;
             } else {
+                self.stopped_cycles = Some(0);
                 if self.irq_enable {
                     self.irq_flag = true;
                 }

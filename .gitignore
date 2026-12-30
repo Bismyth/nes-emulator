@@ -1,3 +1,5 @@
 /target
 /roms
 /bin
+/.reference-cache/*
+!/.reference-cache/README.md
