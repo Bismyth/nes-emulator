@@ -6,3 +6,11 @@ edition.workspace = true
 [dependencies]
 bitflags = "2.13.2"
 mos6502.workspace = true
+
+[dev-dependencies]
+libtest-mimic = "0.8.2"
+toml_edit = "0.25.22"
+
+[[test]]
+name = "accuracycoin"
+harness = false
