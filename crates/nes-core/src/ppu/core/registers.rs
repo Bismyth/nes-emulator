@@ -25,10 +25,26 @@ bitflags! {
 }
 
 impl PpuCore {
+    fn update_open_bus(&mut self, value: u8, mask: u8) {
+        for bit in 0..8 {
+            let selected = mask & (1 << bit) != 0;
+            if selected {
+                if value & (1 << bit) != 0 {
+                    self.open_bus |= 1 << bit;
+                    self.open_bus_decay[bit] = 30 * 341 * 262;
+                } else {
+                    self.open_bus &= !(1 << bit);
+                    self.open_bus_decay[bit] = 0;
+                }
+            }
+        }
+    }
+
     pub fn read(&mut self, bus: &mut Bus, addr: u16) -> u8 {
         let result = match addr {
             2 => {
                 let result = (self.status.bits() & 0xE0) | (self.open_bus & 0x1F);
+                self.update_open_bus(result, 0xE0);
                 self.status.remove(Status::VBLANK);
                 self.write_toggle = false;
                 if self.scanline == 241 && self.dot == 1 {
@@ -39,28 +55,42 @@ impl PpuCore {
                 }
                 result
             }
-            4 => self.oam.0[self.oam_addr as usize],
+            4 => {
+                let value = self.oam.0[self.oam_addr as usize];
+                let result = if self.oam_addr & 3 == 2 {
+                    value & 0xE3
+                } else {
+                    value
+                };
+                self.update_open_bus(result, 0xFF);
+                result
+            }
             7 => {
                 let addr = self.v.0 & 0x3FFF;
                 let fetched = bus.read(addr);
                 let result = if addr >= 0x3F00 {
                     let palette = self.palette[palette_index(addr)];
+                    let palette = if self.mask & 1 != 0 {
+                        palette & 0x30
+                    } else {
+                        palette
+                    };
                     (self.open_bus & 0xC0) | palette
                 } else {
                     self.read_buffer
                 };
                 self.read_buffer = fetched;
                 self.increment_address();
+                self.update_open_bus(result, 0xFF);
                 result
             }
             _ => self.open_bus,
         };
-        self.open_bus = result;
         result
     }
 
     pub fn write(&mut self, bus: &mut Bus, addr: u16, value: u8) {
-        self.open_bus = value;
+        self.update_open_bus(value, 0xFF);
         match addr {
             0 => {
                 let was_enabled = self.ctrl.contains(Ctrl::NMI_ENABLE);
@@ -111,7 +141,12 @@ impl PpuCore {
             7 => {
                 let addr = self.v.0 & 0x3FFF;
                 if addr >= 0x3F00 {
-                    self.palette[palette_index(addr)] = value & 0x3F;
+                    let index = palette_index(addr);
+                    if self.mask & 1 != 0 {
+                        self.palette[index] = (self.palette[index] & 0x0F) | (value & 0x30);
+                    } else {
+                        self.palette[index] = value & 0x3F;
+                    }
                 } else {
                     bus.write(addr, value);
                 }

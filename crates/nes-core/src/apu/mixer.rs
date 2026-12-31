@@ -96,11 +96,11 @@ impl Apu {
             (29829, false) => {
                 self.quarter_frame();
                 self.half_frame();
-                self.frame_irq |= !self.irq_inhibit;
+                self.frame_irq = true;
             }
-            (29828, false) => self.frame_irq |= !self.irq_inhibit,
+            (29828, false) => self.frame_irq = true,
             (29830, false) => {
-                self.frame_irq |= !self.irq_inhibit;
+                self.frame_irq = !self.irq_inhibit;
                 self.frame_counter = 0;
             }
             (37282, true) => self.frame_counter = 0,
@@ -182,17 +182,13 @@ impl Apu {
                 if self.irq_inhibit {
                     self.frame_irq = false;
                 }
-                self.frame_reset_delay = if self.get_cycle() { 4 } else { 3 };
-                if self.five_step {
-                    self.quarter_frame();
-                    self.half_frame();
-                }
+                self.frame_reset_delay = if self.get_cycle() { 3 } else { 4 };
             }
             _ => {}
         }
     }
     pub fn irq(&self) -> bool {
-        self.frame_irq || self.dmc.irq_flag
+        (self.frame_irq && !self.irq_inhibit) || self.dmc.irq_flag
     }
     pub fn read_status(&mut self) -> u8 {
         let mut status = (self.frame_irq as u8) << 6;

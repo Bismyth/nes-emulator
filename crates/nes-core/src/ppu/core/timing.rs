@@ -5,6 +5,15 @@ use crate::{FRAME_WIDTH, ppu::bus::Bus};
 
 impl PpuCore {
     pub fn tick(&mut self, bus: &mut Bus) {
+        for bit in 0..8 {
+            if self.open_bus_decay[bit] != 0 {
+                self.open_bus_decay[bit] -= 1;
+                if self.open_bus_decay[bit] == 0 {
+                    self.open_bus &= !(1 << bit);
+                }
+            }
+        }
+
         match (self.scanline, self.dot) {
             (0..=239, 0) => self.evaluate_sprites(bus, self.scanline),
             (0..=239, 260) => bus.cartridge.clock_scanline(),

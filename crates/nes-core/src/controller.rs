@@ -3,6 +3,7 @@ pub struct Controller {
     buttons: u8, // bit 0 = A, 1 = B, ... 7 = Right
     shift: u8,
     strobe: bool,
+    strobe_register: bool,
 }
 
 impl Controller {
@@ -11,11 +12,14 @@ impl Controller {
     }
 
     pub fn write(&mut self, value: u8) {
-        let strobe = value & 1 != 0;
-        if self.strobe || strobe {
+        self.strobe_register = value & 1 != 0;
+    }
+
+    pub fn tick_strobe(&mut self) {
+        if self.strobe || self.strobe_register {
             self.shift = self.buttons;
         }
-        self.strobe = strobe;
+        self.strobe = self.strobe_register;
     }
 
     pub fn read(&mut self) -> u8 {

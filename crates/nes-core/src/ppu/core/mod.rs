@@ -33,6 +33,7 @@ pub struct PpuCore {
     write_toggle: bool,
     read_buffer: u8,
     open_bus: u8,
+    open_bus_decay: [u32; 8],
 
     frame_ready: bool,
     pub frame: Frame,

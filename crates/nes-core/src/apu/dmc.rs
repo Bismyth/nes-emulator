@@ -29,6 +29,8 @@ pub(crate) struct Dmc {
     bits_remaining: u8,
     silence_flag: bool,
 
+    timer_reloaded: bool,
+
     pub irq_flag: bool,
 }
 
@@ -51,6 +53,7 @@ impl Default for Dmc {
             bits_remaining: 8,
             silence_flag: true,
             irq_flag: false,
+            timer_reloaded: false,
         }
     }
 }
@@ -68,12 +71,15 @@ impl Dmc {
                 *delay = delay.saturating_sub(1);
             }
         }
+        self.timer_reloaded = false;
+
         if self.timer > 0 {
             self.timer -= 1;
             return;
         }
 
         self.timer = self.sample_rate - 1;
+        self.timer_reloaded = true;
 
         if !self.silence_flag {
             let bit = (self.shift & 1) != 0;
@@ -96,7 +102,9 @@ impl Dmc {
                 self.shift = c;
                 self.sample_buffer = None;
                 if self.bytes_remaining > 0 {
-                    self.dma_request = Some(DmaRequest::Reload);
+                    if !matches!(self.dma_request, Some(DmaRequest::Load(_))) {
+                        self.dma_request = Some(DmaRequest::Reload);
+                    }
                 } else if matches!(self.stopped_cycles, Some(1 | 2)) {
                     // A stop immediately before a reload leaves a one-cycle halt.
                     self.dma_request = Some(DmaRequest::Aborted);
@@ -114,6 +122,10 @@ impl Dmc {
             0 => {
                 self.irq_enable = value & (1 << 7) != 0;
                 self.loop_enabled = value & (1 << 6) != 0;
+                self.sample_rate = RATE_TABLE[(value & 0xF) as usize];
+                if self.timer_reloaded {
+                    self.timer = self.sample_rate - 1;
+                }
                 self.sample_rate = RATE_TABLE[(value & 0xF) as usize];
 
                 if !self.irq_enable {
@@ -137,9 +149,7 @@ impl Dmc {
         if enabled && self.bytes_remaining == 0 {
             self.current_address = self.sample_start;
             self.bytes_remaining = self.sample_length;
-            if self.sample_buffer.is_none() {
-                self.dma_request = Some(DmaRequest::Load(2));
-            }
+            self.dma_request = Some(DmaRequest::Load(2));
         }
         if !enabled {
             if self.bytes_remaining > 0 {

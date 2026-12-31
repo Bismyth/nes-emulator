@@ -1,7 +1,7 @@
 use crate::apu::Apu;
 use crate::controller::Controller;
 
-use super::bus::CpuBus;
+use super::bus::{CpuBus, DataBus};
 use super::cartridge::Cartridge;
 use super::ppu::Ppu;
 use mos6502::Cpu;
@@ -13,7 +13,7 @@ pub struct Nes {
     ppu: Ppu,
     apu: Apu,
     controller: Controller,
-    open_bus: u8,
+    data_bus: DataBus,
     oam_dma_page: Option<u8>,
 }
 
@@ -26,13 +26,17 @@ impl Nes {
             ppu: Ppu::default(),
             controller: Controller::default(),
             apu: Apu::default(),
-            open_bus: 0,
+            data_bus: DataBus::default(),
             oam_dma_page: None,
         })
     }
 
     pub fn set_pc(&mut self, addr: u16) {
         self.cpu.set_pc(addr);
+    }
+
+    pub fn peek_cpu_ram(&self, addr: u16) -> u8 {
+        self.ram[(addr & 0x07FF) as usize]
     }
 
     pub fn step(&mut self) {
@@ -42,7 +46,7 @@ impl Nes {
             &mut self.ppu,
             &mut self.controller,
             &mut self.apu,
-            &mut self.open_bus,
+            &mut self.data_bus,
             &mut self.oam_dma_page,
         );
         self.cpu.step(&mut bus);
@@ -55,7 +59,7 @@ impl Nes {
             &mut self.ppu,
             &mut self.controller,
             &mut self.apu,
-            &mut self.open_bus,
+            &mut self.data_bus,
             &mut self.oam_dma_page,
         );
 
