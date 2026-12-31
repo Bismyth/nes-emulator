@@ -91,6 +91,7 @@ impl PpuCore {
                 self.read_buffer = fetched;
                 self.increment_address();
                 self.update_open_bus(result, 0xFF);
+                self.bg_dirty = true;
                 result
             }
             _ => self.open_bus(),
@@ -99,6 +100,7 @@ impl PpuCore {
 
     pub fn write(&mut self, bus: &mut Bus, addr: u16, value: u8) {
         self.update_open_bus(value, 0xFF);
+        self.bg_dirty = true;
         match addr {
             0 => {
                 let was_enabled = self.ctrl.contains(Ctrl::NMI_ENABLE);

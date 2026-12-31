@@ -6,14 +6,6 @@ use crate::{FRAME_HEIGHT, FRAME_WIDTH};
 
 pub struct Frame(pub [u8; (FRAME_WIDTH * FRAME_HEIGHT) as usize]);
 
-#[derive(Clone, Copy)]
-pub struct BgTile {
-    key: u16,
-    low: u8,
-    high: u8,
-    group: u8,
-}
-
 impl Default for Frame {
     fn default() -> Self {
         Self([0; (FRAME_WIDTH * FRAME_HEIGHT) as usize])
@@ -34,8 +26,11 @@ impl PpuCore {
         let show_bg = self.mask & 0x08 != 0 && (x >= 8 || self.mask & 0x02 != 0);
         let show_sprites = self.mask & 0x10 != 0 && (x >= 8 || self.mask & 0x04 != 0);
 
+        if self.mask & 0x08 != 0 {
+            self.update_bg(bus, x);
+        }
         let bg = if show_bg {
-            self.background_entry(bus, x)
+            self.bg_pixels[(x % 8) as usize + self.fine_x as usize]
         } else {
             0
         };
@@ -59,55 +54,46 @@ impl PpuCore {
         self.palette[entry as usize] & 0x3F
     }
 
-    pub(crate) fn background_entry(&mut self, bus: &mut Bus, x: u16) -> u8 {
-        let column = x % 8 + self.fine_x as u16;
-        let mut addr = self.v;
-        if column >= 8 {
-            addr.incr_x();
+    fn update_bg(&mut self, bus: &mut Bus, x: u16) {
+        let mut next = self.v;
+        next.incr_x();
+
+        if x == 0 || self.bg_dirty {
+            let current = self.decode_tile(bus, self.v);
+            self.bg_pixels[..8].copy_from_slice(&current);
+        } else if x.is_multiple_of(8) {
+            self.bg_pixels.copy_within(8.., 0);
+        } else {
+            return;
         }
 
-        let patterns: u16 = if self.ctrl.contains(Ctrl::BG_TABLE) {
+        let tile = self.decode_tile(bus, next);
+        self.bg_pixels[8..].copy_from_slice(&tile);
+        self.bg_dirty = false;
+    }
+
+    fn decode_tile(&self, bus: &mut Bus, addr: VramAddr) -> [u8; 8] {
+        let table = if self.ctrl.contains(Ctrl::BG_TABLE) {
             0x1000
         } else {
             0
         };
-
-        let key = addr.0 | (patterns << 3);
-
-        let tile = match self.bg_tile {
-            Some(t) if t.key == key => t,
-            _ => {
-                let t = Self::fetch_bg_tile(bus, addr, patterns, key);
-                self.bg_tile = Some(t);
-                t
-            }
-        };
-
-        let bit = 7 - column % 8;
-
-        let pixel = ((tile.high >> bit) & 1) << 1 | ((tile.low >> bit) & 1);
-        if pixel == 0 {
-            0
-        } else {
-            tile.group * 4 + pixel
-        }
-    }
-
-    fn fetch_bg_tile(bus: &mut Bus, addr: VramAddr, patterns: u16, key: u16) -> BgTile {
         let index = bus.read(0x2000 | (addr.0 & 0x0FFF)) as u16;
-        let row = patterns + index * 16 + addr.get(VramAddr::FINE_Y);
+        let row = table + index * 16 + addr.get(VramAddr::FINE_Y);
 
         let coarse_x = addr.get(VramAddr::COARSE_X);
         let coarse_y = addr.get(VramAddr::COARSE_Y);
         let attr_addr = 0x23C0 | (addr.0 & 0x0C00) | (coarse_y / 4) << 3 | (coarse_x / 4);
         let shift = (coarse_y & 2) * 2 + (coarse_x & 2);
 
-        BgTile {
-            key,
-            low: bus.read(row),
-            high: bus.read(row + 8),
-            group: (bus.read(attr_addr) >> shift) & 0x03,
-        }
+        let (low, high) = (bus.read(row), bus.read(row + 8));
+        let group = (bus.read(attr_addr) >> shift) & 0x03;
+
+        std::array::from_fn(|i| {
+            let bit = 7 - i;
+            let pixel = ((high >> bit) & 1) << 1 | ((low >> bit) & 1);
+            if pixel == 0 { 0 } else { group * 4 + pixel }
+        })
     }
 
     pub(crate) fn evaluate_sprites(&mut self, bus: &mut Bus, y: u16) {

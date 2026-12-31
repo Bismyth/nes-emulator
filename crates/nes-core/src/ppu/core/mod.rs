@@ -5,7 +5,7 @@ mod timing;
 
 use address::VramAddr;
 use registers::{Ctrl, Status};
-use rendering::{BgTile, Frame};
+use rendering::Frame;
 
 struct Oam([u8; 256]);
 
@@ -53,7 +53,8 @@ pub struct PpuCore {
     mask: u8,
     sprite_buf: SpriteBuffer,
 
-    bg_tile: Option<BgTile>,
+    bg_pixels: [u8; 16],
+    bg_dirty: bool,
 
     suppress_vblank: bool,
     odd_frame: bool,
