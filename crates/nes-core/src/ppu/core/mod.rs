@@ -15,11 +15,12 @@ impl Default for Oam {
     }
 }
 
-struct SpriteBuffer([Option<(u8, bool, bool)>; 256]);
+// Seven extra pixels let right-edge sprites be written without a clipping branch.
+struct SpriteBuffer([u8; 263]);
 
 impl Default for SpriteBuffer {
     fn default() -> Self {
-        Self([None; 256])
+        Self([0; 263])
     }
 }
 

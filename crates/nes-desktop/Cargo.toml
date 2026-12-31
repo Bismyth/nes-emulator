@@ -9,7 +9,3 @@ cpal = "0.18.2"
 md-5 = "0.11.0"
 minifb = "0.29.1"
 nes-core.workspace = true
-
-[profile.release]
-lto = "fat"
-codegen-units = 1

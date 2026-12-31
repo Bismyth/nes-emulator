@@ -5,6 +5,7 @@ use super::Mapper;
 
 pub(crate) struct Mapper0 {
     data: CartridgeData,
+    prg_rom_mask: usize,
 }
 
 impl Mapper for Mapper0 {
@@ -13,7 +14,7 @@ impl Mapper for Mapper0 {
             0x6000..=0x7FFF => Some(self.data.prg_ram[(addr & 0x1FFF) as usize]),
             0x8000..=0xFFFF => {
                 let offset = (addr - 0x8000) as usize;
-                Some(self.data.prg_rom[offset % self.data.prg_rom.len()])
+                Some(self.data.prg_rom[offset & self.prg_rom_mask])
             }
             _ => None,
         }
@@ -53,6 +54,7 @@ impl Mapper0 {
             return Err("NROM: CHR ROM must be at most 8 KiB");
         }
 
-        Ok(Self { data })
+        let prg_rom_mask = data.prg_rom.len() - 1;
+        Ok(Self { data, prg_rom_mask })
     }
 }
