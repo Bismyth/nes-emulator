@@ -12,10 +12,7 @@ impl Mapper for Mapper0 {
     fn cpu_read(&mut self, addr: u16) -> Option<u8> {
         match addr {
             0x6000..=0x7FFF => Some(self.data.prg_ram[(addr & 0x1FFF) as usize]),
-            0x8000..=0xFFFF => {
-                let offset = (addr - 0x8000) as usize;
-                Some(self.data.prg_rom[offset & self.prg_rom_mask])
-            }
+            0x8000..=0xFFFF => Some(self.data.prg_rom[addr as usize & self.prg_rom_mask]),
             _ => None,
         }
     }

@@ -24,6 +24,7 @@ pub(super) struct Pulse {
     sweep_divider: u8,
     envelope: Envelope,
     pub(super) is_pulse2: bool,
+    muted: bool,
 }
 
 impl Pulse {
@@ -47,17 +48,14 @@ impl Pulse {
         }
     }
 
-    fn sweep_muting(&self) -> bool {
-        self.period < 8 || self.sweep_target() > 0x7FF
+    fn update_muted(&mut self) {
+        self.muted = self.period < 8 || self.sweep_target() > 0x7FF;
     }
 
     pub(super) fn clock_sweep(&mut self) {
-        if self.sweep_divider == 0
-            && self.sweep_enabled
-            && self.sweep_shift > 0
-            && !self.sweep_muting()
-        {
+        if self.sweep_divider == 0 && self.sweep_enabled && self.sweep_shift > 0 && !self.muted {
             self.period = self.sweep_target();
+            self.update_muted();
         }
 
         if self.sweep_divider == 0 || self.sweep_reload {
@@ -69,7 +67,7 @@ impl Pulse {
     }
 
     pub(super) fn output(&self) -> u8 {
-        if !self.length.active() || self.sweep_muting() {
+        if !self.length.active() || self.muted {
             return 0;
         }
         DUTY[self.duty][self.step] * self.envelope.output()
@@ -110,5 +108,6 @@ impl Pulse {
             }
             _ => {}
         }
+        self.update_muted();
     }
 }

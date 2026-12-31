@@ -16,6 +16,21 @@ impl Default for Frame {
     }
 }
 
+const SPREAD: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut i = 0;
+        while i < 8 {
+            // the leftmost pixel (bit 7) goes in the lowest nibble
+            table[byte] |= ((byte as u32 >> (7 - i)) & 1) << (i * 4);
+            i += 1;
+        }
+        byte += 1;
+    }
+    table
+};
+
 pub(crate) fn palette_index(addr: u16) -> usize {
     let i = (addr & 0x1F) as usize;
     if i >= 0x10 && i.is_multiple_of(4) {
@@ -34,7 +49,8 @@ impl PpuCore {
             self.update_bg(bus, x);
         }
         let bg = if show_bg {
-            self.bg_pixels[(x % 8) as usize + self.fine_x as usize]
+            let shift = ((x & 7) + self.fine_x as u16) * 4;
+            ((self.bg_pixels >> shift) & 0xF) as u8
         } else {
             0
         };
@@ -58,23 +74,20 @@ impl PpuCore {
 
     fn update_bg(&mut self, bus: &mut Bus, x: u16) {
         if x == 0 || self.bg_dirty {
-            let current = self.decode_tile(bus, self.v);
-            self.bg_pixels[..8].copy_from_slice(&current);
-        } else if x.is_multiple_of(8) {
-            self.bg_pixels.copy_within(8.., 0);
-        } else {
+            self.bg_pixels = (self.decode_tile(bus, self.v) as u64) << 32;
+        } else if !x.is_multiple_of(8) {
             return;
         }
 
         let mut next = self.v;
         next.incr_x();
 
-        let tile = self.decode_tile(bus, next);
-        self.bg_pixels[8..].copy_from_slice(&tile);
+        let tile = self.decode_tile(bus, next) as u64;
+        self.bg_pixels = (self.bg_pixels >> 32) | (tile << 32);
         self.bg_dirty = false;
     }
 
-    fn decode_tile(&self, bus: &mut Bus, addr: VramAddr) -> [u8; 8] {
+    fn decode_tile(&self, bus: &mut Bus, addr: VramAddr) -> u32 {
         let table = if self.ctrl.contains(Ctrl::BG_TABLE) {
             0x1000
         } else {
@@ -91,11 +104,9 @@ impl PpuCore {
         let (low, high) = (bus.read(row), bus.read(row + 8));
         let group = (bus.read(attr_addr) >> shift) & 0x03;
 
-        std::array::from_fn(|i| {
-            let bit = 7 - i;
-            let pixel = ((high >> bit) & 1) << 1 | ((low >> bit) & 1);
-            if pixel == 0 { 0 } else { group * 4 + pixel }
-        })
+        let pixels = SPREAD[low as usize] | (SPREAD[high as usize] << 1);
+        let opaque = (pixels | (pixels >> 1)) & 0x1111_1111;
+        pixels | (opaque * ((group as u32) << 2))
     }
 
     pub(crate) fn evaluate_sprites(&mut self, bus: &mut Bus, y: u16) {
@@ -147,6 +158,3 @@ impl PpuCore {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

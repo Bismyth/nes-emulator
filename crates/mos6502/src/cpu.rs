@@ -133,7 +133,7 @@ impl Cpu {
 
     fn sample(&mut self, bus: &impl Bus) {
         self.poll_prev = self.poll_now;
-        self.poll_now = bus.nmi_sample() || (bus.irq_sample() && !self.status.interrupt_disable);
+        self.poll_now = bus.nmi_sample() || (!self.status.interrupt_disable && bus.irq_sample());
     }
 
     pub fn set_state(&mut self, state: &CpuState) {

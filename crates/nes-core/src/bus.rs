@@ -136,6 +136,17 @@ impl<'a> CpuBus<'a> {
     }
 
     fn read_cpu(&mut self, addr: u16) -> (u8, bool) {
+        // Almost every read has no DMA to service, so skip the DMA state machine.
+        if self.oam_dma_page.is_none()
+            && !self.apu.aborted_dma()
+            && self.apu.get_address().is_none()
+        {
+            return (self.read_cycle(addr), false);
+        }
+        self.read_cpu_dma(addr)
+    }
+
+    fn read_cpu_dma(&mut self, addr: u16) -> (u8, bool) {
         let mut halted = false;
         let mut oam = self.oam_dma_page.take().map(|page| (page, 0u16, None));
         let mut oam_halt = oam.is_some();

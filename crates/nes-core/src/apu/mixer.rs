@@ -16,7 +16,10 @@ pub struct Apu {
     noise: Noise,
     dmc: Dmc,
     frame_counter: u32,
-    mix_sum: f32,
+    pulse_sum: u32,
+    tri_sum: u32,
+    noise_sum: u32,
+    dmc_sum: u32,
     mix_ticks: u32,
     previous_input: f32,
     previous_output: f32,
@@ -43,7 +46,10 @@ impl Default for Apu {
             noise: Noise::default(),
             dmc: Dmc::default(),
             frame_counter: 0,
-            mix_sum: 0.0,
+            pulse_sum: 0,
+            tri_sum: 0,
+            noise_sum: 0,
+            dmc_sum: 0,
             mix_ticks: 0,
             previous_input: 0.0,
             previous_output: 0.0,
@@ -109,20 +115,28 @@ impl Apu {
         if !self.should_output {
             return;
         }
-        let pulse = self.pulses[0].output() + self.pulses[1].output();
 
-        self.mix_sum += 0.00752 * pulse as f32;
-        self.mix_sum += 0.00851 * self.triangle.output() as f32;
-        self.mix_sum += 0.00494 * self.noise.output() as f32;
-        self.mix_sum += 0.00335 * self.dmc.output() as f32;
-
-        self.mix_ticks += 1;
+        if self.odd_cycle {
+            let pulse = self.pulses[0].output() + self.pulses[1].output();
+            self.pulse_sum += pulse as u32;
+            self.tri_sum += self.triangle.output() as u32;
+            self.noise_sum += self.noise.output() as u32;
+            self.dmc_sum += self.dmc.output() as u32;
+            self.mix_ticks += 1;
+        }
 
         self.acc += self.sample_rate;
         if self.acc >= CPU_HZ {
             self.acc -= CPU_HZ;
-            let input = self.mix_sum / self.mix_ticks as f32;
-            self.mix_sum = 0.0;
+            let input = (0.00752 * self.pulse_sum as f32
+                + 0.00851 * self.tri_sum as f32
+                + 0.00494 * self.noise_sum as f32
+                + 0.00335 * self.dmc_sum as f32)
+                / self.mix_ticks as f32;
+            self.pulse_sum = 0;
+            self.tri_sum = 0;
+            self.noise_sum = 0;
+            self.dmc_sum = 0;
             self.mix_ticks = 0;
 
             let alpha = self.sample_rate as f32

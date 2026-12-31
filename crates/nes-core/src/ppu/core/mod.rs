@@ -26,8 +26,8 @@ impl Default for SpriteBuffer {
 
 #[derive(Default)]
 pub struct PpuCore {
-    dot: u16,
-    scanline: u16,
+    dot: u32,
+    scanline: u32,
     ctrl: Ctrl,
     status: Status,
     pub nmi_pending: bool,
@@ -54,7 +54,7 @@ pub struct PpuCore {
     mask: u8,
     sprite_buf: SpriteBuffer,
 
-    bg_pixels: [u8; 16],
+    bg_pixels: u64,
     bg_dirty: bool,
 
     suppress_vblank: bool,
