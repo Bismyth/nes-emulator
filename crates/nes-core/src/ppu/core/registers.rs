@@ -25,25 +25,34 @@ bitflags! {
 }
 
 impl PpuCore {
+    fn open_bus(&self) -> u8 {
+        let mut value = self.open_bus;
+        for bit in 0..8 {
+            if self.clock >= self.open_bus_expiry[bit] {
+                value &= !(1 << bit);
+            }
+        }
+        value
+    }
+
     fn update_open_bus(&mut self, value: u8, mask: u8) {
         for bit in 0..8 {
             let selected = mask & (1 << bit) != 0;
             if selected {
                 if value & (1 << bit) != 0 {
                     self.open_bus |= 1 << bit;
-                    self.open_bus_decay[bit] = 30 * 341 * 262;
+                    self.open_bus_expiry[bit] = self.clock + 30 * 341 * 262;
                 } else {
                     self.open_bus &= !(1 << bit);
-                    self.open_bus_decay[bit] = 0;
                 }
             }
         }
     }
 
     pub fn read(&mut self, bus: &mut Bus, addr: u16) -> u8 {
-        let result = match addr {
+        match addr {
             2 => {
-                let result = (self.status.bits() & 0xE0) | (self.open_bus & 0x1F);
+                let result = (self.status.bits() & 0xE0) | (self.open_bus() & 0x1F);
                 self.update_open_bus(result, 0xE0);
                 self.status.remove(Status::VBLANK);
                 self.write_toggle = false;
@@ -75,7 +84,7 @@ impl PpuCore {
                     } else {
                         palette
                     };
-                    (self.open_bus & 0xC0) | palette
+                    (self.open_bus() & 0xC0) | palette
                 } else {
                     self.read_buffer
                 };
@@ -84,9 +93,8 @@ impl PpuCore {
                 self.update_open_bus(result, 0xFF);
                 result
             }
-            _ => self.open_bus,
-        };
-        result
+            _ => self.open_bus(),
+        }
     }
 
     pub fn write(&mut self, bus: &mut Bus, addr: u16, value: u8) {

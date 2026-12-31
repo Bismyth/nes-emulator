@@ -5,13 +5,21 @@ mod timing;
 
 use address::VramAddr;
 use registers::{Ctrl, Status};
-use rendering::{Frame, SpriteLine};
+use rendering::{BgTile, Frame};
 
 struct Oam([u8; 256]);
 
 impl Default for Oam {
     fn default() -> Self {
         Self([0; 256])
+    }
+}
+
+struct SpriteBuffer([Option<(u8, bool, bool)>; 256]);
+
+impl Default for SpriteBuffer {
+    fn default() -> Self {
+        Self([None; 256])
     }
 }
 
@@ -33,7 +41,9 @@ pub struct PpuCore {
     write_toggle: bool,
     read_buffer: u8,
     open_bus: u8,
-    open_bus_decay: [u32; 8],
+
+    clock: u64,
+    open_bus_expiry: [u64; 8],
 
     frame_ready: bool,
     pub frame: Frame,
@@ -41,7 +51,9 @@ pub struct PpuCore {
     oam: Oam,
     oam_addr: u8,
     mask: u8,
-    sprite_line: Vec<SpriteLine>,
+    sprite_buf: SpriteBuffer,
+
+    bg_tile: Option<BgTile>,
 
     suppress_vblank: bool,
     odd_frame: bool,

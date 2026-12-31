@@ -4,16 +4,15 @@ use super::registers::{Ctrl, Status};
 use crate::ppu::bus::Bus;
 use crate::{FRAME_HEIGHT, FRAME_WIDTH};
 
-#[derive(Clone, Copy, Default)]
-pub struct SpriteLine {
-    x: u8,
-    attr: u8,
+pub struct Frame(pub [u8; (FRAME_WIDTH * FRAME_HEIGHT) as usize]);
+
+#[derive(Clone, Copy)]
+pub struct BgTile {
+    key: u16,
     low: u8,
     high: u8,
-    is_zero: bool,
+    group: u8,
 }
-
-pub struct Frame(pub [u8; (FRAME_WIDTH * FRAME_HEIGHT) as usize]);
 
 impl Default for Frame {
     fn default() -> Self {
@@ -41,7 +40,7 @@ impl PpuCore {
             0
         };
         let sprite = if show_sprites {
-            self.sprite_pixel(x)
+            self.sprite_buf.0[x as usize]
         } else {
             None
         };
@@ -66,35 +65,56 @@ impl PpuCore {
         if column >= 8 {
             addr.incr_x();
         }
-        let tile = bus.read(0x2000 | (addr.0 & 0x0FFF)) as u16;
 
         let patterns: u16 = if self.ctrl.contains(Ctrl::BG_TABLE) {
             0x1000
         } else {
             0
         };
-        let row = patterns + tile * 16 + addr.get(VramAddr::FINE_Y);
-        let lo = bus.read(row);
-        let hi = bus.read(row + 8);
+
+        let key = addr.0 | (patterns << 3);
+
+        let tile = match self.bg_tile {
+            Some(t) if t.key == key => t,
+            _ => {
+                let t = Self::fetch_bg_tile(bus, addr, patterns, key);
+                self.bg_tile = Some(t);
+                t
+            }
+        };
 
         let bit = 7 - column % 8;
-        let pixel = ((hi >> bit) & 1) << 1 | ((lo >> bit) & 1);
+
+        let pixel = ((tile.high >> bit) & 1) << 1 | ((tile.low >> bit) & 1);
+        if pixel == 0 {
+            0
+        } else {
+            tile.group * 4 + pixel
+        }
+    }
+
+    fn fetch_bg_tile(bus: &mut Bus, addr: VramAddr, patterns: u16, key: u16) -> BgTile {
+        let index = bus.read(0x2000 | (addr.0 & 0x0FFF)) as u16;
+        let row = patterns + index * 16 + addr.get(VramAddr::FINE_Y);
 
         let coarse_x = addr.get(VramAddr::COARSE_X);
         let coarse_y = addr.get(VramAddr::COARSE_Y);
         let attr_addr = 0x23C0 | (addr.0 & 0x0C00) | (coarse_y / 4) << 3 | (coarse_x / 4);
-        let attr = bus.read(attr_addr);
         let shift = (coarse_y & 2) * 2 + (coarse_x & 2);
-        let group = (attr >> shift) & 0x03;
 
-        if pixel == 0 { 0 } else { group * 4 + pixel }
+        BgTile {
+            key,
+            low: bus.read(row),
+            high: bus.read(row + 8),
+            group: (bus.read(attr_addr) >> shift) & 0x03,
+        }
     }
 
     pub(crate) fn evaluate_sprites(&mut self, bus: &mut Bus, y: u16) {
+        self.sprite_buf.0.fill(None);
         let tall = self.ctrl.contains(Ctrl::SPRITE_8X16);
         let height = if tall { 16 } else { 8 };
 
-        self.sprite_line.clear();
         for (i, s) in self.oam.0.as_chunks::<4>().0.iter().enumerate() {
             let mut row = y.wrapping_sub(s[0] as u16 + 1);
             if row >= height {
@@ -117,38 +137,18 @@ impl PpuCore {
                 table + tile * 16 + row
             };
 
-            self.sprite_line.push(SpriteLine {
-                x: s[3],
-                attr,
-                low: bus.read(addr),
-                high: bus.read(addr + 8),
-                is_zero: i == 0,
-            });
-        }
-    }
-
-    fn sprite_pixel(&self, x: u16) -> Option<(u8, bool, bool)> {
-        for sprite in &self.sprite_line {
-            let col = x.wrapping_sub(sprite.x as u16);
-            if col >= 8 {
-                continue;
-            }
-
-            let col = if sprite.attr & 0x40 != 0 {
-                7 - col
-            } else {
-                col
-            };
-            let bit = 7 - col;
-            let pixel = ((sprite.high >> bit) & 1) << 1 | ((sprite.low >> bit) & 1);
-            if pixel != 0 {
-                return Some((
-                    0x10 + (sprite.attr & 3) * 4 + pixel,
-                    sprite.attr & 0x20 != 0,
-                    sprite.is_zero,
-                ));
+            let (low, high) = (bus.read(addr), bus.read(addr + 8));
+            for col in 0..8 {
+                let Some(slot) = self.sprite_buf.0.get_mut(s[3] as usize + col) else {
+                    break; // off the right edge
+                };
+                let bit = if attr & 0x40 != 0 { col } else { 7 - col };
+                let pixel = ((high >> bit) & 1) << 1 | ((low >> bit) & 1);
+                // earlier OAM entries win
+                if pixel != 0 && slot.is_none() {
+                    *slot = Some((0x10 + (attr & 3) * 4 + pixel, attr & 0x20 != 0, i == 0));
+                }
             }
         }
-        None
     }
 }

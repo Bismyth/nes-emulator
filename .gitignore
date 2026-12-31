@@ -3,3 +3,4 @@
 /bin
 /.reference-cache/*
 !/.reference-cache/README.md
+/scripts

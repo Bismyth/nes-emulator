@@ -88,13 +88,14 @@ fn main() -> Result<(), &'static str> {
     window.set_target_fps(0); // turn off minifb's own limiter
 
     movie.next();
+    let mut movie_playing = fm2_path.is_some();
 
     while window.is_open() {
-        if let Some(audio) = &audio {
-            if audio.queued_samples() >= audio.target_buffer_len() {
-                std::thread::sleep(Duration::from_millis(1));
-                continue;
-            }
+        if let Some(audio) = &audio
+            && audio.queued_samples() >= audio.target_buffer_len()
+        {
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
         }
 
         let keys = match movie.next() {
@@ -110,6 +111,11 @@ fn main() -> Result<(), &'static str> {
         nes.set_keys(keys);
         while !nes.take_frame_ready() {
             nes.step();
+        }
+
+        if movie_playing && movie.len() == 0 {
+            eprintln!("fm2 movie finished");
+            movie_playing = false;
         }
 
         if let Some(audio) = &audio {
