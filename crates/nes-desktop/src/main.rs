@@ -19,11 +19,13 @@ fn main() -> Result<(), &'static str> {
     let mut args = env::args().skip(1);
 
     let mut show_controller = false;
+    let mut fast = false;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--fm2" => fm2_path = Some(args.next().ok_or("--fm2 needs a file path")?),
             "--show-controller" => show_controller = true,
+            "--fast" => fast = true,
             _ => rom_path = arg,
         }
     }
@@ -48,6 +50,10 @@ fn main() -> Result<(), &'static str> {
     }
 
     let mut nes = Nes::new(&rom_data)?;
+    if fast {
+        nes.audio_output_enabled(false);
+    }
+
     let width = usize::from(FRAME_WIDTH);
     let height = usize::from(FRAME_HEIGHT);
     let view_height = if show_controller {
@@ -69,21 +75,26 @@ fn main() -> Result<(), &'static str> {
     )
     .map_err(|_| "failed to open window")?;
 
-    let audio = AudioOutput::initialize(&mut nes)?;
+    let audio = if fast {
+        None
+    } else {
+        Some(AudioOutput::initialize(&mut nes)?)
+    };
 
     let mut buffer = vec![0u32; width * view_height];
 
     let master_palette = get_palette("roms/palette.pal")?;
 
     window.set_target_fps(0); // turn off minifb's own limiter
-    let target = audio.target_buffer_len();
 
     movie.next();
 
     while window.is_open() {
-        if audio.queued_samples() >= target {
-            std::thread::sleep(Duration::from_millis(1));
-            continue;
+        if let Some(audio) = &audio {
+            if audio.queued_samples() >= audio.target_buffer_len() {
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            }
         }
 
         let keys = match movie.next() {
@@ -101,7 +112,9 @@ fn main() -> Result<(), &'static str> {
             nes.step();
         }
 
-        audio.enqueue(nes.drain_samples());
+        if let Some(audio) = &audio {
+            audio.enqueue(nes.drain_samples());
+        }
 
         for (out, &colour) in buffer.iter_mut().zip(nes.frame()) {
             *out = master_palette[colour as usize];
